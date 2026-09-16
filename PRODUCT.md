@@ -30,9 +30,9 @@ Players use keyboard or touch in a full-viewport browser experience. The home sc
 - Easy mode is genuinely unlosable: no lives, no required jump input, soft course boundaries, and steering assistance.
 - Deterministic course generation must preserve clear obstacle gaps, protected ramp landing zones, reproducible seeds, and fair start/end sections.
 - Ramps, airborne obstacle clears, coins, combos, scores, lives, and run statistics remain part of the game.
-- The gameplay presentation is a PS1-inspired Three.js/WebGL 2 chase view: low-poly geometry, vertex colors, depth fog, subtle color dithering, and a capped low-resolution framebuffer. The original deterministic simulation remains authoritative.
+- The gameplay presentation is a crisp, detailed 64-bit-style Three.js/WebGL 2 chase view: lit terrain, soft cast shadows, layered atmosphere, snowfall and articulated sport-specific riders. The original deterministic simulation remains authoritative.
 - The DOM remains responsible for accessible menus, HUD, pause, sound controls, graphics recovery messages, and results.
-- Phone performance uses a fixed resolution and geometry budget, instanced props, shared materials, and explicit GPU-resource cleanup. There are no model or texture downloads.
+- Browser performance uses bounded pixel and geometry budgets, instanced props, reused materials, and explicit GPU-resource cleanup. Models, surface detail and sound are authored in source with no paid tools or asset downloads.
 - A general-purpose rigid-body physics engine is not required initially; tuned deterministic arcade simulation remains authoritative.
 - All seven sports are committed scope for this rebuild.
 
@@ -40,8 +40,8 @@ Players use keyboard or touch in a full-viewport browser experience. The home sc
 
 - Product name: It's Going Down.
 - Voice: direct, playful, energetic, and easy for children to understand.
-- The experience must remain chunky, inviting, readable, and child-friendly rather than realistic, aggressive, or simulation-heavy.
-- The September 2026 user request replaces the prior diorama direction with a PlayStation-one-inspired browser game. Bold arcade lettering, chunky readable riders, simple controls, and immediate fun define the new direction. The older reference image is historical, not binding.
+- The experience remains inviting, readable and child-friendly, with more believable sporting stances, equipment, lighting and surface response.
+- The September 15, 2026 user request replaces deliberate PS1 pixelation with crisp, detailed 64-bit-style graphics, shadows, visible snow, richer sound and believable sporting poses. Bold arcade lettering, readable riders, simple controls and immediate fun remain. Prior low-resolution direction and the older reference image are historical, not binding.
 
 ## Evidence on Hand
 

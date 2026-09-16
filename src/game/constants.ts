@@ -7,4 +7,4 @@ export const COIN_PICKUP_RADIUS = 380
 export const JUMP_CLEARANCE = 330
 /** Ramp launches are stronger than manual jumps but capped to keep landings readable. */
 export const RAMP_MIN_LAUNCH_SCALE = 1.05
-export const RAMP_MAX_LAUNCH_SCALE = 1.45
+export const RAMP_MAX_LAUNCH_SCALE = 1.3

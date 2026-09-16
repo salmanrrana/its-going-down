@@ -1,6 +1,6 @@
 ---
 name: It's Going Down
-description: Seven downhill rides in a chunky PS1-inspired world with crisp arcade controls.
+description: Seven downhill rides in a crisp 64-bit-inspired world with bold arcade controls.
 colors:
   ink: '#20283f'
   paper: '#fff2d6'
@@ -43,15 +43,23 @@ components:
 
 **Creative North Star: "The Arcade Game Sleeve"**
 
-A playful PS1-inspired downhill world pairs faceted scenery and chunky riders with loud, crisp lettering. Seven sports share the same small control vocabulary while their terrain, landmarks, riders, and motion establish distinct places. This implemented direction replaces the earlier living-diorama seed.
+A playful 64-bit-inspired downhill world pairs crisp, lit scenery and recognizable sport equipment with loud arcade lettering. Seven sports share the same small control vocabulary while terrain, landmarks, rider poses, and synthesized sound establish distinct places. The September 15, 2026 direction replaces deliberate PS1 pixelation and the earlier living-diorama seed.
 
-The 3D scene is intentionally pixelated; menus and HUD remain full-resolution DOM elements. Source truth lives in `src/ui/styles.css`, `src/ui/screens.ts`, `src/game/renderer.ts`, and `src/rendering/models.ts`; the first-screen contract lives in `.impeccable/surfaces/src-main-ts.md`.
+The Three.js world uses antialiased edges, cast shadows, procedural surface detail, layered sky and scenery, and visible snowfall. Menus and HUD remain full-resolution DOM elements. Bent knees, planted feet, carving balance, airborne tucks, and landing compression connect the athlete to the ride; surface sound follows speed and contact.
+
+**Key Characteristics:**
+
+- Source-authored scenery, equipment, articulated athletes, and synthesized sport audio.
+- Crisp rendering with bounded pixel budgets, cast shadows, and layered atmosphere.
+- Bold arcade lettering and flat rectangular controls.
+
+Source truth lives in `src/ui/styles.css`, `src/ui/screens.ts`, `src/game/renderer.ts`, `src/rendering/`, and `src/core/audio.ts`; the first-screen contract lives in `.impeccable/surfaces/src-main-ts.md`.
 
 ## Colors
 
 Orange carries the primary action and progress. Yellow accents the title, coins, countdown, combo feedback, and hover states. Ink and warm paper establish readable controls: unselected rides and difficulties use ink surfaces; selected choices reverse to paper.
 
-World palettes belong to their locations: pale snow and blue mountain shadows, warm urban buildings, trackside racing colors, green riverbanks, blue ocean, and desert rock. Keep hazards and the rider distinct from the surrounding terrain.
+World palettes belong to their locations: pale snow and blue mountain shadows, warm urban buildings, trackside racing colors, green riverbanks, blue ocean, and desert rock. These scenery and equipment colors are separate from the menu tokens above. Keep hazards and the rider distinct from the surrounding terrain.
 
 ## Typography
 
@@ -63,19 +71,21 @@ The main title uses three lines, a small opening line, a yellow final line, and 
 
 The world fills the viewport. Desktop menus put the title and launcher on the left, the selected location at upper right, and all seven ride buttons along the bottom. The middle remains open to the rider and course.
 
-Portrait menus use one column, a four-column ride selector, then difficulty and Drop in. All seven rides and the action fit the reviewed 390 × 844 viewport. Short landscape places the launcher at the right and retains the seven-ride bottom row; 844 × 390 is reviewed. These are browser viewport checks, not physical-device performance measurements.
+Portrait menus use one column, a four-column ride selector, then difficulty and Drop in. The current menu evidence covers 1440 × 900 desktop, 390 × 844 portrait, and 631 × 835 portrait; all seven rides and the action remain visible. Short landscape places the launcher at the right and retains the seven-ride bottom row. Screenshots are recorded in `.impeccable/review/desktop.png`, `mobile.png`, and `user-631.png`; verification details and limits are in `.impeccable/review/astra-verification.md`. These are browser viewport checks, not physical-device performance measurements.
 
 HUD information occupies the top edge. Portrait moves progress below the scoreboard and pause control. Dialogs center over the world, scroll when necessary, and widen in short landscape; results use two statistic columns normally and four in short landscape. Safe-area offsets protect the main portrait and desktop controls.
 
 ## Elevation & Depth
 
-World depth comes from perspective, angular terrain, a directional light and hemisphere fill on meshes, long depth fog, layered peaks, and simple translucent contact-shadow discs. Vertex-painted meshes use flat shading; a subtle shader dither reduces their color precision. The framebuffer preserves aspect ratio and caps its axes at 720 × 480, with pixelated CSS enlargement and no antialiasing.
+World depth comes from perspective, lit terrain, directional sunlight and hemisphere fill, depth fog, layered ridges, and cast shadows from riders and scenery. A gradient sky and sun halo frame the horizon. Snow has fine grooves and crystal highlights, asphalt has aggregate and wear, earth has grain, and water has animated shimmer; riverbank grass retains a matte treatment. Snowfall varies in size and depth and freezes with the simulation when paused.
+
+The antialiased renderer uses sRGB output and ACES filmic tone mapping. Its pixel ratio is bounded by the native display ratio, a quality cap, and the viewport pixel budget: desktop caps at 1.5 with 2.5 million framebuffer pixels; the mobile tier caps at 1.25 with 1 million pixels. Mobile quality requires both a coarse pointer and a screen short edge of 820px or less; a narrow desktop viewport alone does not select it. PCF shadow maps are 2048 × 2048 on desktop and 1024 × 1024 on mobile. Snowfall uses 560 or 260 points respectively, reduced to 100 or 70 with reduced motion. These are configured budgets, not measured frame-rate guarantees.
 
 UI surfaces are mostly flat. Offset ink text shadows keep display lettering readable over scenery; menu gradients and the tinted modal backdrop separate controls from the course. Controls use short hover lifts rather than decorative surface shadows.
 
 ## Shapes
 
-Riders and props combine boxes, low-sided cylinders and cones, and faceted rocks into recognizable silhouettes. Repeated props are instanced; geometry is authored in source and shares materials. UI controls are compact rectangles with small corner radii, simple solid fills, and clear icon silhouettes.
+Scenery retains faceted rocks, angular mountain silhouettes, and tiered snow-covered trees. Articulated athletes combine rounded joints and connected limbs with sport-specific boots, helmets, goggles, boards, and skates. Boards have curved outlines and lifted tips; vehicle models retain recognizable bodies and moving steering wheels. Repeated props are instanced; geometry is authored in source and materials are reused. UI controls are compact rectangles with small corner radii, simple solid fills, and clear icon silhouettes.
 
 ## Components
 
@@ -83,13 +93,16 @@ Riders and props combine boxes, low-sided cylinders and cones, and faceted rocks
 - **Ride and difficulty selectors:** solid segmented choices with `aria-pressed` selection. Rides pair an icon and name; location labels hide at compact widths. Selected paper surfaces make the current choice obvious, and changing a ride updates the scene immediately.
 - **HUD and countdown:** an ink scoreboard groups score, coins, and speed; a thin orange progress bar and separate pause button preserve the view. Large yellow countdown numbers share the title's offset shadow.
 - **Pause and results:** a warm-paper dialog with ink text, compact statistic blocks, and stacked actions that become a row in short landscape. Replay remains the primary action.
-- **Focus and motion:** controls use an orange 3px focus outline with 4px offset. Reduced motion shortens CSS transitions and suppresses camera roll and spray; gameplay continues to move.
+- **Sport presentation:** snowboard, skateboard, surfboard, and rollerblade athletes articulate through carving, airtime, and landing. Sideways board stances keep the feet across the deck and the head looking downhill; rollerblades add a skating stride. Cars, karts, and boats use lit vehicle meshes with steering feedback.
+- **Sound and recovery:** the sound button exposes its mute state through an accessible label. Synthesized wind, contact, scrape, engine tones, music, and event effects support each sport. Contact fades in the air and responds to carving and landing; inactive play silences continuous sound. A graphics interruption exposes an alert and pauses play; restoration leaves the player in control of resuming.
+- **Focus and motion:** controls use an orange 3px focus outline with 4px offset. Reduced motion shortens CSS transitions, reduces snowfall count and drift, and suppresses camera roll and spray; gameplay continues to move.
 
 ## Do's and Don'ts
 
 - **Do** preserve the visible course corridor, recognizable rider silhouettes, and clear gaps between hazards.
 - **Do** keep visible obstacle widths aligned with collision widths and water boundaries continuous.
-- **Do** keep UI text crisp while the world remains deliberately low-resolution.
+- **Do** keep the world and UI crisp within the configured rendering budgets.
 - **Do** preserve keyboard controls, readable touch hints, and the simple unlosable Easy path.
-- **Don't** restore the superseded diorama direction or add glossy realism, glass panels, or ornamental HUD clutter.
-- **Don't** document downloaded models, adaptive quality, lazy loading, or physical-device frame rates as implemented features. The current renderer uses source-authored meshes and a fixed rendering budget.
+- **Don't** restore deliberate pixelation, dithering, or the superseded diorama direction; preserve the readable arcade world and uncluttered HUD.
+- **Don't** describe downloaded assets, dynamic frame-rate-based quality, or lazy loading as implemented features. Models, surface detail, and audio are authored in source without paid assets.
+- **Don't** equate browser viewport checks with physical-phone performance or audio signal measurements with human listening tests.

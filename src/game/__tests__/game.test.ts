@@ -88,15 +88,21 @@ describe('Game simulation contracts', () => {
     const countdownEvents = advanceTicks(game, 181)
 
     expect(countdownEvents).toContainEqual({ type: 'sound', sound: 'start' })
-    expect(countdownEvents.some((event) => event.type === 'hud-changed')).toBe(true)
-    expect(countdownEvents.some((event) => event.type === 'audio-speed')).toBe(true)
+    expect(countdownEvents.some((event) => event.type === 'hud-changed')).toBe(
+      true,
+    )
+    expect(countdownEvents.some((event) => event.type === 'audio-speed')).toBe(
+      true,
+    )
 
     const jumpEvents = game.update(FIXED_STEP_SECONDS, { steer: 0, jump: true })
     expect(jumpEvents).toContainEqual({ type: 'sound', sound: 'jump' })
     expect(game.currentSnapshot.airborne).toBe(true)
 
     const landingEvents = advanceTicks(game, 120)
-    expect(landingEvents.some((event) => event.type === 'view-effect')).toBe(true)
+    expect(landingEvents.some((event) => event.type === 'view-effect')).toBe(
+      true,
+    )
     expect(landingEvents).toContainEqual({ type: 'sound', sound: 'land' })
   })
 
@@ -115,9 +121,13 @@ describe('Game simulation contracts', () => {
     expect(game.currentSnapshot.time).toBe(beforePause.time)
     expect(game.currentSnapshot.position).toBe(beforePause.position)
 
-    expect(game.resume()).toEqual([{ type: 'music', action: 'start', key: level.musicKey }])
+    expect(game.resume()).toEqual([
+      { type: 'music', action: 'start', key: level.musicKey },
+    ])
     game.update(FIXED_STEP_SECONDS, noInput)
-    expect(game.currentSnapshot.time).toBeCloseTo(beforePause.time + FIXED_STEP_SECONDS)
+    expect(game.currentSnapshot.time).toBeCloseTo(
+      beforePause.time + FIXED_STEP_SECONDS,
+    )
   })
 
   it('ends a failed run with final inactive audio and stable statistics', () => {
@@ -137,7 +147,9 @@ describe('Game simulation contracts', () => {
     expect(game.previousSnapshot).toBe(game.currentSnapshot)
     expect(events.at(-2)?.type).toBe('hud-changed')
     expect(events.at(-1)?.type).toBe('run-ended')
-    expect(events.filter((event) => event.type === 'audio-speed').at(-1)).toEqual({
+    expect(
+      events.filter((event) => event.type === 'audio-speed').at(-1),
+    ).toEqual({
       type: 'audio-speed',
       speed01: 0,
       active: false,
@@ -151,7 +163,10 @@ describe('Game simulation contracts', () => {
     advanceTicks(right, 240, { steer: 1, jump: false })
 
     expect(left.currentPhase).toBe('running')
-    expect(left.currentSnapshot.playerX).toBeCloseTo(right.currentSnapshot.playerX, 10)
+    expect(left.currentSnapshot.playerX).toBeCloseTo(
+      right.currentSnapshot.playerX,
+      10,
+    )
     expect(leftEvents.every((event) => event.type === 'view-effect')).toBe(true)
   })
 
@@ -201,7 +216,9 @@ describe('Game simulation contracts', () => {
     reversal.update(FIXED_STEP_SECONDS, { steer: -1, jump: false })
 
     expect(reversal.currentSnapshot.lateralVelocity).toBeLessThan(0)
-    expect(Math.abs(reversal.currentSnapshot.lateralVelocity)).toBeLessThanOrEqual(
+    expect(
+      Math.abs(reversal.currentSnapshot.lateralVelocity),
+    ).toBeLessThanOrEqual(
       Math.abs(turnIn.currentSnapshot.lateralVelocity) * 1.05,
     )
   })
@@ -231,8 +248,12 @@ describe('Game simulation contracts', () => {
     expect(game.currentSnapshot.playerX).toBeGreaterThan(level.roadWidth)
     const vergeLateral = Math.abs(game.currentSnapshot.lateralVelocity)
     advanceTicks(game, 60)
-    expect(game.currentSnapshot.speed).toBeLessThan(level.physics.topSpeed * difficulty.speedScale * 0.75)
-    expect(Math.abs(game.currentSnapshot.lateralVelocity)).toBeLessThan(vergeLateral * 0.35)
+    expect(game.currentSnapshot.speed).toBeLessThan(
+      level.physics.topSpeed * difficulty.speedScale * 0.75,
+    )
+    expect(Math.abs(game.currentSnapshot.lateralVelocity)).toBeLessThan(
+      vergeLateral * 0.35,
+    )
   })
 
   it('lets every manual jump exceed hazard clearance and reports landing impulse', () => {
@@ -242,10 +263,17 @@ describe('Game simulation contracts', () => {
       game.update(FIXED_STEP_SECONDS, { steer: 0, jump: true })
       let apex = game.currentSnapshot.playerY
       let landingImpact = 0
-      for (let i = 0; i < 180 && (game.currentSnapshot.airborne || i === 0); i++) {
+      for (
+        let i = 0;
+        i < 180 && (game.currentSnapshot.airborne || i === 0);
+        i++
+      ) {
         game.update(FIXED_STEP_SECONDS, noInput)
         apex = Math.max(apex, game.currentSnapshot.playerY)
-        landingImpact = Math.max(landingImpact, game.currentSnapshot.landingImpact)
+        landingImpact = Math.max(
+          landingImpact,
+          game.currentSnapshot.landingImpact,
+        )
       }
       expect(apex, sportLevel.id).toBeGreaterThan(JUMP_CLEARANCE)
       expect(landingImpact, sportLevel.id).toBeGreaterThan(0.5)
@@ -256,14 +284,25 @@ describe('Game simulation contracts', () => {
     const game = new Game(level, difficulty, 52)
     startRunning(game)
     game.update(FIXED_STEP_SECONDS, { steer: 0, jump: true })
-    while (game.currentSnapshot.playerY < 360 || game.currentSnapshot.verticalVelocity > 0) {
+    while (
+      game.currentSnapshot.playerY < 360 ||
+      game.currentSnapshot.verticalVelocity > 0
+    ) {
       game.update(FIXED_STEP_SECONDS, noInput)
     }
-    const targetIndex = Math.floor(game.currentSnapshot.position / SEGMENT_LENGTH) + 1
-    const obstacle = { x: game.currentSnapshot.playerX, scale: 1, kind: 'rock' as const, spent: false }
+    const targetIndex =
+      Math.floor(game.currentSnapshot.position / SEGMENT_LENGTH) + 1
+    const obstacle = {
+      x: game.currentSnapshot.playerX,
+      scale: 1,
+      kind: 'rock' as const,
+      spent: false,
+    }
     game.currentSnapshot.track.segments[targetIndex].obstacles.push(obstacle)
     const hitsBefore = game.stats.hits
-    while (Math.floor(game.currentSnapshot.position / SEGMENT_LENGTH) < targetIndex) {
+    while (
+      Math.floor(game.currentSnapshot.position / SEGMENT_LENGTH) < targetIndex
+    ) {
       game.update(FIXED_STEP_SECONDS, noInput)
     }
     expect(game.stats.hits).toBe(hitsBefore)
@@ -273,9 +312,18 @@ describe('Game simulation contracts', () => {
   it('uses interpolated jump height at the exact crossed segment boundary', () => {
     const contactLevel = {
       ...level,
-      physics: { ...level.physics, topSpeed: 30000, accel: 30000 },
+      // Pin the arc so this boundary-interpolation test is independent of sport feel tuning.
+      physics: {
+        ...level.physics,
+        topSpeed: 30000,
+        accel: 30000,
+        jumpImpulse: 1600,
+        gravity: 3000,
+      },
     }
-    const findCrossing = (ascending: boolean): { tick: number; segment: number } => {
+    const findCrossing = (
+      ascending: boolean,
+    ): { tick: number; segment: number } => {
       const probe = new Game(contactLevel, difficulty, 57)
       startRunning(probe)
       probe.update(FIXED_STEP_SECONDS, { steer: 0, jump: true })
@@ -285,10 +333,17 @@ describe('Game simulation contracts', () => {
         const current = probe.currentSnapshot
         const previousSegment = Math.floor(previous.position / SEGMENT_LENGTH)
         const currentSegment = Math.floor(current.position / SEGMENT_LENGTH)
-        for (let segment = previousSegment + 1; segment <= currentSegment; segment++) {
+        for (
+          let segment = previousSegment + 1;
+          segment <= currentSegment;
+          segment++
+        ) {
           const boundary = segment * SEGMENT_LENGTH
-          const contactT = (boundary - previous.position) / (current.position - previous.position)
-          const contactY = previous.playerY + (current.playerY - previous.playerY) * contactT
+          const contactT =
+            (boundary - previous.position) /
+            (current.position - previous.position)
+          const contactY =
+            previous.playerY + (current.playerY - previous.playerY) * contactT
           if (
             ascending
               ? previous.playerY < JUMP_CLEARANCE &&
@@ -302,7 +357,9 @@ describe('Game simulation contracts', () => {
           }
         }
       }
-      throw new Error(`No ${ascending ? 'ascending' : 'descending'} clearance crossing found`)
+      throw new Error(
+        `No ${ascending ? 'ascending' : 'descending'} clearance crossing found`,
+      )
     }
 
     for (const ascending of [true, false]) {
@@ -317,9 +374,13 @@ describe('Game simulation contracts', () => {
         kind: 'rock' as const,
         spent: false,
       }
-      game.currentSnapshot.track.segments[crossing.segment].obstacles.push(obstacle)
+      game.currentSnapshot.track.segments[crossing.segment].obstacles.push(
+        obstacle,
+      )
       game.update(FIXED_STEP_SECONDS, noInput)
-      expect(game.stats.hits, ascending ? 'ascending' : 'descending').toBe(ascending ? 1 : 0)
+      expect(game.stats.hits, ascending ? 'ascending' : 'descending').toBe(
+        ascending ? 1 : 0,
+      )
       expect(obstacle.spent).toBe(true)
     }
   })
@@ -343,8 +404,14 @@ describe('Game simulation contracts', () => {
       lateral.push(Math.abs(game.currentSnapshot.lateralVelocity))
     }
     expect(game.stats.hits).toBe(1)
-    expect(speeds.every((speed, i) => i === 0 || speed >= speeds[i - 1] - 1e-9)).toBe(true)
-    expect(lateral.every((velocity, i) => i === 0 || velocity <= lateral[i - 1] + 1e-9)).toBe(true)
+    expect(
+      speeds.every((speed, i) => i === 0 || speed >= speeds[i - 1] - 1e-9),
+    ).toBe(true)
+    expect(
+      lateral.every(
+        (velocity, i) => i === 0 || velocity <= lateral[i - 1] + 1e-9,
+      ),
+    ).toBe(true)
   })
 
   it('keeps Easy genuinely unlosable even when a child holds either side', () => {
@@ -354,11 +421,16 @@ describe('Game simulation contracts', () => {
         const heldInput = { steer, jump: false }
         const label = `${sportLevel.id}:${steer}`
         const game = new Game(sportLevel, easy, 85)
-        for (let tick = 0; tick < 9000 && game.currentPhase !== 'finished'; tick++) {
+        for (
+          let tick = 0;
+          tick < 9000 && game.currentPhase !== 'finished';
+          tick++
+        ) {
           game.update(FIXED_STEP_SECONDS, heldInput)
-          expect(Math.abs(game.currentSnapshot.playerX), label).toBeLessThanOrEqual(
-            sportLevel.roadWidth,
-          )
+          expect(
+            Math.abs(game.currentSnapshot.playerX),
+            label,
+          ).toBeLessThanOrEqual(sportLevel.roadWidth)
         }
         expect(game.currentPhase, label).toBe('finished')
         expect(game.stats.completed, label).toBe(true)
@@ -371,16 +443,26 @@ describe('Game simulation contracts', () => {
     const flatPhysics = { ...base.physics, hillSpeed: 0 }
     const hillyA = new Game(base, difficulty, 74)
     const hillyB = new Game(base, difficulty, 74)
-    const noHillEffect = new Game({ ...base, physics: flatPhysics }, difficulty, 74)
+    const noHillEffect = new Game(
+      { ...base, physics: flatPhysics },
+      difficulty,
+      74,
+    )
     for (const game of [hillyA, hillyB, noHillEffect]) startRunning(game)
     advanceTicks(hillyA, 240)
     advanceTicks(hillyB, 240)
     advanceTicks(noHillEffect, 240)
     expect(hillyA.currentSnapshot.speed).toBe(hillyB.currentSnapshot.speed)
-    expect(hillyA.currentSnapshot.position).toBe(hillyB.currentSnapshot.position)
-    expect(hillyA.currentSnapshot.speed).not.toBe(noHillEffect.currentSnapshot.speed)
-    expect(Math.abs(hillyA.currentSnapshot.speed - noHillEffect.currentSnapshot.speed)).toBeLessThan(
-      base.physics.topSpeed * 0.1,
+    expect(hillyA.currentSnapshot.position).toBe(
+      hillyB.currentSnapshot.position,
     )
+    expect(hillyA.currentSnapshot.speed).not.toBe(
+      noHillEffect.currentSnapshot.speed,
+    )
+    expect(
+      Math.abs(
+        hillyA.currentSnapshot.speed - noHillEffect.currentSnapshot.speed,
+      ),
+    ).toBeLessThan(base.physics.topSpeed * 0.1)
   })
 })

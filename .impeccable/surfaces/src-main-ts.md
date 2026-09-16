@@ -6,42 +6,49 @@ related_targets:
   [
     src/game/renderer.ts,
     src/rendering/models.ts,
+    src/rendering/rider.ts,
+    src/core/audio.ts,
     src/ui/screens.ts,
     src/ui/styles.css,
   ]
 ---
 
-# PS1 downhill game
+# Crisp downhill arcade game
 
 Mode: Experience for the world, Operate for the controls.
 
 ## Direction contract
 
-FORM: The user explicitly chose a PlayStation-one-inspired browser/phone game,
-replacing the previous visual world. Concept seed dabff623 was run; the pinned
-console direction outranks the unrelated assigned alternatives. This is a code-led
-real-time 3D artifact, with no approved raster comp or raster asset requirement.
+FORM: The September 15 user request upgrades the existing console-inspired game
+to crisp, detailed 64-bit-style browser graphics. It supersedes the intentional
+PS1 framebuffer and dithering. The pinned game direction governs this code-led
+Three.js surface; no raster comp or paid assets are required. Concept seed d8045c19
+was consulted; unrelated material challengers do not replace the requested game.
 
-OWN-WORLD: Low-poly vertex-painted landscapes, a 720 × 480 maximum framebuffer,
-color dithering, long depth fog, and chunky riders. Menu colors are ink #20283f,
-paper #fff2d6, vermilion #ff6446, and yellow #ffdc75. Bungee lettering reads like
-an arcade game sleeve. Every sport retains its location and handling personality.
+OWN-WORLD: Clearly lit snow, roads, water and desert; soft cast shadows; layered
+mountain, city and coastal scenery; detailed sport equipment and articulated
+riders. Retain the inviting arcade colors and Bungee controls. Graphics should
+show direction of travel and physical contact through pose, light, spray and sound.
 
-FIRST VIEWPORT: The selected sport runs immediately behind the menu. A loud
-three-line title anchors the left; a compact ride selector and a single Drop in
-button frame a readable rider and downhill corridor. All seven rides and the
-primary action fit the 390 × 844 portrait viewport.
+FIRST VIEWPORT: The selected ride plays behind the existing one-screen menu.
+A full-resolution snowy course, shadowed trees, snowfall and a bent-knee rider
+looking downhill demonstrate the upgrade immediately. Keep the corridor legible,
+the player fully visible, and all seven rides reachable on desktop and phone.
 
-INTERACTION: Selecting a ride immediately changes the 3D world and rider. Drop in
-starts the existing countdown and run. Keyboard or screen-side steering remains
-the only required action on Easy, which is unlosable. Medium/Hard retain jumping.
+INTERACTION: Carving changes board heading, rider balance, surface spray and
+contact sound together. Airtime lifts equipment, changes body pose and fades
+surface sound; landing compresses the stance and produces impact feedback.
+Keep the deterministic controls, scoring, ramps and unlosable Easy mode.
 
-REACH: HUD, countdown, pause, results, mute, focus, and touch hints share the same
-palette. Phone portrait and short landscape layouts preserve the route. Reduced
-motion suppresses camera roll and spray; the game itself continues to move.
+REACH: Improve all seven rides with sport-specific motion and synthesized sound.
+Preserve accessible menus, HUD, pause, mute, focus and touch inputs. Bound rendering
+cost and dispose owned graphics/audio resources. Reduced motion limits atmosphere
+and camera effects while retaining necessary gameplay motion.
 
 ## Verification
 
-Screenshots live in .impeccable/review/ (local review evidence, not shipping art).
-Desktop and phone layout checks are browser viewport checks; no physical-device
-performance claim is made. Simulation and rendering geometry are tested separately.
+Local evidence belongs in .impeccable/review/. Check the actual browser at desktop
+and phone viewports, compile shaders, inspect console output, verify sound output
+and pause/mute, and run focused geometry/animation tests plus the existing suite.
+Report measured browser performance honestly; viewport testing does not establish
+physical-phone frame rates. Keep production and the daily-driver preview untouched.

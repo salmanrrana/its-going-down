@@ -204,6 +204,7 @@ class App {
     this.menu.root.hidden = true
     this.modal.hide()
     this.hud.show()
+    audio.setSport(level.id)
     audio.startMusic(level.musicKey)
     this.resetTiming()
 
@@ -234,6 +235,7 @@ class App {
 
   private resume(): void {
     if (!this.game || !this.modalOpen) return
+    audio.unlock()
     this.modal.hide()
     this.tickInput.clear()
     this.input.clear()
@@ -353,7 +355,17 @@ class App {
     }
 
     const result = this.clock.advance(elapsed, (dt) => {
-      this.dispatchGameEvents(game.update(dt, this.tickInput.consume(dt)))
+      const events = game.update(dt, this.tickInput.consume(dt))
+      const snapshot = game.currentSnapshot
+      // Contact and landing sounds use the same motion as this tick's rider pose.
+      audio.updateMotion({
+        speed01: snapshot.speed01,
+        active: snapshot.phase === 'running',
+        carve: snapshot.carve,
+        airborne: snapshot.airborne,
+        landingImpact: snapshot.landingImpact,
+      })
+      this.dispatchGameEvents(events)
       this.renderer.update(dt)
     })
     this.renderer.render(
@@ -401,6 +413,7 @@ class App {
     window.removeEventListener('orientationchange', this.onResize)
     document.removeEventListener('visibilitychange', this.onVisibility)
     this.renderer.dispose()
+    audio.dispose()
   }
 }
 

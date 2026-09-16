@@ -55,6 +55,10 @@ Every level has launch ramps. Hit one and you go up — clear an obstacle in the
 air and you score instead of crashing. Chaining coins, cleared obstacles and
 landings builds a combo multiplier.
 
+Manual jumps rise quickly, clear hazards, and land in roughly 0.7–0.8 seconds.
+Ramp launches have extra height with a capped boost. The chase camera follows
+the course and lifts over crests to keep the rider and nearby obstacles visible.
+
 ## Running it
 
 ```bash
@@ -102,24 +106,30 @@ netlify deploy --build --prod   # production
 
 ## How it's built
 
-The game uses TypeScript, Vite, and Three.js. It keeps the deterministic arcade
-simulation and adds a deliberately low-resolution, PS1-inspired 3D presentation.
-The production JavaScript is approximately **155 KB gzipped**, plus the self-hosted
-Bungee font (SIL Open Font License included). There are no model, texture, or audio downloads.
+The game uses TypeScript, Vite, and Three.js. Its detailed console-inspired 3D
+presentation keeps the deterministic arcade simulation underneath. Models, surface
+detail, weather, music and effects are authored in code: there are no paid tools,
+asset subscriptions, or model, texture and audio downloads. The self-hosted Bungee
+font includes its SIL Open Font License.
 
-- **Rendering** — low-poly vertex-painted meshes, a perspective chase camera,
-  depth fog, and color dithering. The framebuffer fits inside 720 × 480 pixels
-  regardless of device pixel density; the menus and HUD stay sharp. Repeated
-  props use instancing, and only the visible course is rebuilt. WebGL 2 is required.
+- **Rendering** — antialiased graphics, lit terrain, soft directional shadows,
+  procedural surface detail, layered skies and bounded snowfall. Pixel and shadow
+  budgets keep rendering costs controlled; repeated scenery uses instancing.
+  WebGL 2 is required.
 - **Worlds** — snow-capped peaks and chalets, a sunset city and suspension bridge,
   coastal buildings and palms, racing grandstands, a jungle river, a raised wave
-  face, and a desert rally course. Each sport has an authored rider or vehicle.
+  face, and a desert rally course. Snow, asphalt, earth and water have distinct
+  surface treatments.
+- **Riders** — articulated sporting poses, downhill-facing heads, bent knees,
+  detailed equipment and motion responding to carving, airtime and landing.
+  Boards align with the direction of travel; each sport retains its own stance.
 - **Recovery** — graphics-context loss pauses an active run and displays a notice.
   Once graphics reconnect, resume from the pause menu. Unsupported browsers show
   a startup message rather than a blank game.
-- **Audio** — synthesized live with WebAudio. Music, wind, and every sound
-  effect are generated from oscillators and filtered noise, so there is nothing
-  to download. The audio context is created on first tap, as mobile requires.
+- **Audio** — synthesized live with WebAudio: sport-specific snow contact, wheel
+  rumble, engine and water sounds, plus music and reward effects. Speed, carving,
+  airtime and landings shape the sound. Audio starts on the first tap; mute and
+  pause silence the appropriate layers.
 - **Track generation** — seeded, deterministic value noise with zero-meaned
   tables. Obstacles are placed with a lane model that guarantees a clear gap on
   every cluster, so no course is ever impossible.
@@ -133,7 +143,7 @@ Bungee font (SIL Open Font License included). There are no model, texture, or au
 src/
   core/      math, input (keyboard + touch), WebAudio
   game/      level definitions, track generation, physics, WebGL renderer
-  rendering/ authored low-poly meshes and course coordinates
+  rendering/ articulated riders, authored scenery, weather and surface materials
   ui/        menu, HUD, modals, design-system CSS
   main.ts    app shell and game loop
 ```

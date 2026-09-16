@@ -24,7 +24,7 @@ export type ModelKind =
   | 'sail'
   | 'wake'
 
-/** Authored, vertex-painted meshes: no downloads, textures, or per-prop lights. */
+/** Authored, vertex-painted meshes shared by instanced scenery and vehicles. */
 class Model {
   private parts: THREE.BufferGeometry[] = []
   add(
@@ -52,11 +52,11 @@ class Model {
   box(color: string, p: Triple, s: Triple, r: Triple = [0, 0, 0]): void {
     this.add(new THREE.BoxGeometry(), color, p, s, r)
   }
-  cone(color: string, p: Triple, s: Triple, sides = 5): void {
+  cone(color: string, p: Triple, s: Triple, sides = 9): void {
     this.add(new THREE.ConeGeometry(1, 1, sides), color, p, s)
   }
   rock(color: string, p: Triple, s: Triple): void {
-    this.add(new THREE.IcosahedronGeometry(1, 0), color, p, s)
+    this.add(new THREE.IcosahedronGeometry(1, 1), color, p, s)
   }
   finish(): THREE.BufferGeometry {
     const merged = mergeGeometries(this.parts)
@@ -82,16 +82,34 @@ const RED = '#f54e36'
 const GOLD = '#ffd75a'
 
 function pine(m: Model, snow: boolean): void {
-  m.box('#654653', [0, 2, 0], [0.65, 4, 0.65])
-  for (let i = 0; i < 3; i++) {
-    const size = 3 - i * 0.7
+  m.add(new THREE.CylinderGeometry(0.2, 0.42, 7, 7), '#654653', [0, 3.5, 0])
+  for (let i = 0; i < 5; i++) {
+    const size = 3.15 - i * 0.54
     m.cone(
-      i % 2 ? '#264f61' : '#286872',
-      [0, 3.1 + i * 1.8, 0],
-      [size, 4, size],
+      i % 2 ? '#244f54' : '#306963',
+      [0, 2.6 + i * 1.3, 0],
+      [size, 3.1, size],
     )
-    if (snow)
-      m.cone('#edf3ff', [0, 3.9 + i * 1.8, 0], [size * 0.85, 2.5, size * 0.85])
+    if (snow) {
+      m.cone(
+        '#f0f6ff',
+        [0.08, 3.08 + i * 1.3, 0],
+        [size * 0.91, 2.35, size * 0.91],
+      )
+      // Drooping snow pillows interrupt the tier silhouette and catch afternoon light.
+      for (let branch = 0; branch < 3; branch++) {
+        const angle = (branch * Math.PI * 2) / 3 + i * 0.75
+        m.rock(
+          '#d9e8f7',
+          [
+            Math.cos(angle) * size * 0.65,
+            2.05 + i * 1.3,
+            Math.sin(angle) * size * 0.65,
+          ],
+          [size * 0.42, 0.2, size * 0.33],
+        )
+      }
+    }
   }
 }
 
@@ -103,24 +121,62 @@ function vehicle(m: Model, kart = false, color = RED): void {
   for (const x of [-1.55, 1.55])
     for (const z of [-length * 0.32, length * 0.32]) {
       m.add(
-        new THREE.CylinderGeometry(0.58, 0.58, 0.5, 8),
+        new THREE.CylinderGeometry(0.58, 0.58, 0.5, 16),
         INK,
         [x, 0.65, z],
         [1, 1, 1],
         [0, 0, Math.PI / 2],
       )
-      m.box('#a8bdc5', [x * 1.13, 0.65, z], [0.04, 0.32, 0.32])
+      m.add(
+        new THREE.CylinderGeometry(0.32, 0.32, 0.035, 12),
+        '#a8bdc5',
+        [x * 1.17, 0.65, z],
+        [1, 1, 1],
+        [0, 0, Math.PI / 2],
+      )
+      m.add(
+        new THREE.CylinderGeometry(0.12, 0.12, 0.05, 8),
+        INK,
+        [x * 1.19, 0.65, z],
+        [1, 1, 1],
+        [0, 0, Math.PI / 2],
+      )
     }
   if (kart) {
     m.box(INK, [0, 1.6, 0.8], [1.25, 1.5, 0.3])
     m.box(color, [0, 1.9, 0.2], [0.9, 0.9, 0.7])
     m.rock(GOLD, [0, 2.65, 0.1], [0.6, 0.6, 0.6])
     m.box(INK, [0, 2.65, -0.42], [0.85, 0.23, 0.15])
+    m.box('#a6e7e4', [0, 2.67, -0.505], [0.66, 0.12, 0.04])
+    for (const side of [-1, 1]) {
+      m.box(
+        RED,
+        [side * 0.58, 1.94, -0.2],
+        [0.3, 0.35, 0.9],
+        [0.25, 0, side * 0.25],
+      )
+      m.rock(INK, [side * 0.52, 1.94, -0.66], [0.2, 0.19, 0.21])
+      m.box(
+        '#23384c',
+        [side * 0.34, 1.31, -0.43],
+        [0.45, 0.36, 1.1],
+        [-0.18, 0, 0],
+      )
+    }
     m.box(WHITE, [0, 1.4, 1.6], [3.7, 0.15, 0.5])
   } else {
     m.box('#92c4cf', [0, 1.95, 0.25], [2.3, 1.2, 2.55], [-0.08, 0, 0])
     m.box(color, [0, 2.55, 0.35], [2.45, 0.15, 2.1])
     m.box(color, [0, 1.95, 0.4], [2.4, 1.3, 0.17])
+    m.box('#375c70', [0, 2.04, -1.035], [2.08, 0.78, 0.045])
+    for (const side of [-1, 1]) {
+      m.box(color, [side * 1.28, 1.95, -0.6], [0.37, 0.2, 0.36])
+      m.box('#aac4ca', [side * 1.35, 1.39, 0.35], [0.04, 0.065, 0.32])
+      m.box('#365363', [side * 1.17, 2.06, 0.25], [0.04, 0.7, 1.6])
+      m.box(color, [side * 1.2, 2.04, 0.4], [0.09, 1.08, 0.1])
+    }
+    for (const x of [-0.52, -0.26, 0, 0.26, 0.52])
+      m.box('#778996', [x, 0.92, -length / 2 - 0.03], [0.12, 0.25, 0.06])
     m.box(INK, [0, 1.38, length * 0.48], [2.75, 0.2, 0.12])
     for (const x of [-1, 1]) {
       m.box(GOLD, [x, 1.2, -length / 2 - 0.02], [0.6, 0.3, 0.1])
@@ -148,13 +204,13 @@ export function createRider(id: LevelId): THREE.BufferGeometry {
   }
   const snow = id === 'snowboard'
   const surf = id === 'surf'
-  const boardRotation: Triple = [0, snow ? -0.32 : 0, 0]
+  const boardRotation: Triple = [0, 0, 0]
   if (id !== 'rollerblade') {
     m.add(
       new THREE.CylinderGeometry(1, 1, 1, 8),
       surf ? GOLD : '#bfff70',
       [0, 0.19, 0],
-      snow ? [2.65, 0.19, 0.6] : [0.65, 0.16, surf ? 2.6 : 1.55],
+      snow ? [0.6, 0.19, 2.65] : [0.65, 0.16, surf ? 2.6 : 1.55],
       boardRotation,
     )
     m.box(INK, [0, 0.3, 0], snow ? [1.1, 0.07, 0.9] : [0.8, 0.07, 1.7])
@@ -227,7 +283,11 @@ export function createProp(
     }
     case 'rock':
       m.rock(snow ? '#6c82a6' : '#9d7d73', [0, 1, 0], [2.05, 1.5, 1.5])
-      if (snow) m.rock('#eff5ff', [0, 1.55, 0], [1.7, 1, 1.3])
+      m.rock(snow ? '#536a83' : '#786458', [-0.95, 0.4, 0.3], [1.1, 0.6, 1.3])
+      if (snow) {
+        m.rock('#eff5ff', [0, 1.83, 0], [1.78, 0.76, 1.32])
+        m.rock('#d8e7f4', [0.7, 1.22, 0.75], [0.9, 0.45, 0.6])
+      }
       break
     case 'building': {
       const coastal = level.id === 'rollerblade'
@@ -276,9 +336,9 @@ export function createProp(
       break
     case 'barrel':
     case 'hydrant':
-      m.add(new THREE.CylinderGeometry(1, 1, 2, 8), RED, [0, 1, 0])
+      m.add(new THREE.CylinderGeometry(1, 1, 2, 16), RED, [0, 1, 0])
       for (const y of [0.3, 1.7])
-        m.add(new THREE.CylinderGeometry(1.05, 1.05, 0.18, 8), INK, [0, y, 0])
+        m.add(new THREE.CylinderGeometry(1.05, 1.05, 0.18, 16), INK, [0, y, 0])
       break
     case 'crate':
       m.box('#b98559', [0, 1.1, 0], [2.2, 2.2, 2.2])
@@ -340,21 +400,59 @@ export function createProp(
           [0.125, 0.75, 0.04],
         )
       break
-    case 'mountain':
-      if (snow) {
-        m.add(
-          new THREE.CylinderGeometry(0.39, 1, 0.61, 5),
-          level.palette.ridgeNear,
-          [0, -0.195, 0],
+    case 'mountain': {
+      // An irregular ridgeline and snow boundary read as a massif instead of a cone.
+      const faces: number[] = []
+      const caps: number[] = []
+      const ring = (index: number, upper: boolean): Triple => {
+        const angle = (index * Math.PI * 2) / 9
+        const radius =
+          (0.82 + Math.sin(index * 2.7) * 0.18) * (upper ? 0.42 : 1)
+        return [
+          Math.cos(angle) * radius,
+          upper ? 0.03 + Math.sin(index * 4.2) * 0.095 : -0.5,
+          Math.sin(angle) * radius,
+        ]
+      }
+      for (let edge = 0; edge < 9; edge++) {
+        const next = (edge + 1) % 9
+        const a = ring(edge, false)
+        const b = ring(next, false)
+        const c = ring(edge, true)
+        const d = ring(next, true)
+        faces.push(...a, ...c, ...b, ...b, ...c, ...d)
+        caps.push(...c, -0.14, 0.54, -0.08, ...d)
+      }
+      for (const [vertices, tint] of [
+        [faces, level.palette.ridgeNear],
+        [caps, snow ? '#edf4fc' : level.palette.ridgeNear],
+      ] as const) {
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute(
+          'position',
+          new THREE.Float32BufferAttribute(vertices, 3),
         )
-        m.cone('#eef0fb', [0, 0.305, 0], [0.39, 0.39, 0.39], 5)
-      } else m.cone(level.palette.ridgeNear, [0, 0, 0], [1, 1, 1], 5)
+        geometry.computeVertexNormals()
+        m.add(geometry, tint, [0, 0, 0])
+      }
+      m.cone(level.palette.ridgeNear, [0.56, -0.18, 0.08], [0.48, 0.7, 0.46], 5)
+      if (snow) m.cone('#d7e5f4', [0.56, 0.065, 0.08], [0.15, 0.22, 0.14], 5)
       break
+    }
     case 'chalet':
       m.box('#8b5050', [0, 2.2, 0], [6, 4.4, 5])
       m.cone('#ecf2ff', [0, 5.2, 0], [5.1, 3.1, 4.5], 4)
-      for (const x of [-1.7, 1.7]) m.box(GOLD, [x, 2.5, 2.53], [1.1, 1.5, 0.1])
+      for (let y = 0.5; y < 4.3; y += 0.55)
+        m.box('#683f40', [0, y, 2.54], [6.04, 0.055, 0.035])
+      for (const x of [-1.7, 1.7]) {
+        m.box('#402e37', [x, 2.5, 2.57], [1.38, 1.74, 0.13])
+        m.box(GOLD, [x, 2.5, 2.66], [1.08, 1.44, 0.08])
+        m.box('#704545', [x, 2.5, 2.72], [0.08, 1.46, 0.05])
+        m.box('#704545', [x, 2.5, 2.72], [1.1, 0.08, 0.05])
+        m.box('#eff5ff', [x, 1.62, 2.74], [1.55, 0.16, 0.36])
+      }
       m.box('#463a4b', [0, 1.3, 2.54], [1.2, 2.6, 0.1])
+      m.box('#c8dcef', [0, 0.15, 2.9], [1.8, 0.3, 1.2])
       m.box('#735566', [1.5, 5.7, 0], [0.7, 2.2, 0.7])
       break
     case 'bridge':
@@ -391,8 +489,15 @@ export function createProp(
       m.box('#edf9ee', [1.4, 0, 0], [0.3, 0.04, 1.8], [0, 0.2, 0])
       break
     case 'cloud':
-      m.rock('#f9eadd', [0, 0, 0], [8, 1.5, 3])
-      m.rock('#f9eadd', [-3, 0.9, 0], [4, 2, 2])
+      for (const [position, scale, color] of [
+        [[0, 0, 0], [7.5, 1.75, 3.3], '#dfe9f1'],
+        [[-3.5, 1.0, 0.2], [3.8, 2.4, 2.8], '#f4f5ef'],
+        [[0, 2.2, -0.3], [4.2, 3.3, 3.5], '#f9f7ef'],
+        [[3.6, 1.1, 0.4], [3.1, 2.2, 2.6], '#edf2f1'],
+        [[-6.1, 0.1, 0.25], [2.6, 1.3, 2.1], '#e7eef2'],
+      ] satisfies [Triple, Triple, string][]) {
+        m.add(new THREE.SphereGeometry(1, 12, 8), color, position, scale)
+      }
       break
   }
   const geometry = m.finish()
@@ -400,12 +505,11 @@ export function createProp(
     // The simulation has one hazard width; paint exactly that hittable footprint.
     geometry.computeBoundingBox()
     const bounds = geometry.boundingBox
-    if (bounds)
-      geometry.scale(
-        (2 * OBSTACLE_HALF_WIDTH * WORLD_SCALE) / (bounds.max.x - bounds.min.x),
-        1,
-        1,
-      )
+    if (bounds) {
+      const modelWidth = bounds.max.x - bounds.min.x
+      geometry.translate(-(bounds.min.x + bounds.max.x) / 2, 0, 0)
+      geometry.scale((2 * OBSTACLE_HALF_WIDTH * WORLD_SCALE) / modelWidth, 1, 1)
+    }
   }
   return geometry
 }

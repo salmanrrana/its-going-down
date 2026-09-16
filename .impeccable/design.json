@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-09-07T00:24:52.663804+00:00",
+  "generatedAt": "2026-09-16T03:04:22.629956+00:00",
   "title": "Design System: It's Going Down",
   "extensions": {
     "shadows": [
@@ -73,20 +73,22 @@
   ],
   "narrative": {
     "northStar": "The Arcade Game Sleeve",
-    "overview": "A playful PS1-inspired downhill world pairs faceted scenery and chunky riders with loud, crisp lettering. The world is pixelated; menus and HUD remain full-resolution DOM elements.",
+    "overview": "A playful 64-bit-inspired downhill world pairs crisp, lit scenery and recognizable sport equipment with loud arcade lettering. Seven sports share the same small control vocabulary while terrain, landmarks, rider poses, and synthesized sound establish distinct places. The September 15, 2026 direction replaces deliberate PS1 pixelation and the earlier living-diorama seed.\n\nThe Three.js world uses antialiased edges, cast shadows, procedural surface detail, layered sky and scenery, and visible snowfall. Menus and HUD remain full-resolution DOM elements. Bent knees, planted feet, carving balance, airborne tucks, and landing compression connect the athlete to the ride; surface sound follows speed and contact.",
     "keyCharacteristics": [
-      "Source-authored low-poly meshes and instanced props",
-      "Long depth fog and capped framebuffer",
-      "Bold arcade lettering and flat rectangular controls"
+      "Source-authored scenery, equipment, articulated athletes, and synthesized sport audio.",
+      "Crisp rendering with bounded pixel budgets, cast shadows, and layered atmosphere.",
+      "Bold arcade lettering and flat rectangular controls."
     ],
     "dos": [
-      "Do preserve readable course gaps and rider silhouettes.",
-      "Do keep visible hazard widths aligned with collision widths.",
-      "Do keep menus and HUD crisp."
+      "Do preserve the visible course corridor, recognizable rider silhouettes, and clear gaps between hazards.",
+      "Do keep visible obstacle widths aligned with collision widths and water boundaries continuous.",
+      "Do keep the world and UI crisp within the configured rendering budgets.",
+      "Do preserve keyboard controls, readable touch hints, and the simple unlosable Easy path."
     ],
     "donts": [
-      "Do not restore the superseded diorama direction.",
-      "Do not add ornamental HUD clutter."
+      "Don't restore deliberate pixelation, dithering, or the superseded diorama direction; preserve the readable arcade world and uncluttered HUD.",
+      "Don't describe downloaded assets, dynamic frame-rate-based quality, or lazy loading as implemented features. Models, surface detail, and audio are authored in source without paid assets.",
+      "Don't equate browser viewport checks with physical-phone performance or audio signal measurements with human listening tests."
     ]
   }
 }

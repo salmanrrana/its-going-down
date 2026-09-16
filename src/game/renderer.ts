@@ -3,13 +3,23 @@ import { clamp } from '../core/math'
 import type { GameSnapshot, GameView, SprayEffect } from './contracts'
 import { interpolateRenderState } from './render-state'
 import type { LevelDef } from './types'
-import { createProp, createRider, type ModelKind } from '../rendering/models'
+import { createProp, type ModelKind } from '../rendering/models'
+import { createRiderVisual, type RiderVisual } from '../rendering/rider'
+import { getChaseCameraPose, smoothCameraHeight } from '../rendering/camera'
 import {
   sampleCourse,
   WORLD_SCALE,
   VISIBLE_SEGMENTS,
   type CoursePoint,
 } from '../rendering/course'
+import { Environment } from '../rendering/environment'
+import {
+  detectRenderQuality,
+  pixelRatioForViewport,
+} from '../rendering/quality'
+import { SurfaceMaterial } from '../rendering/surface-material'
+import { WeatherSystem } from '../rendering/weather'
+import { SEGMENT_LENGTH } from './track'
 export { PLAYER_HALF_WIDTH } from './constants'
 
 const CROSS_SECTION = [
@@ -28,76 +38,77 @@ interface Particle {
   size: number
 }
 
-/** One deliberately crunchy framebuffer; readable DOM controls keep native resolution. */
+/** High-detail browser renderer with bounded quality settings for mobile GPUs. */
 export class Renderer implements GameView {
   private readonly gpu: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(62, 1, 0.5, 1000)
-  private readonly material = new THREE.MeshLambertMaterial({
+  private readonly material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     flatShading: true,
+    roughness: 0.76,
+    metalness: 0.015,
   })
-  private readonly distantMaterial = new THREE.MeshLambertMaterial({
+  private readonly distantMaterial = new THREE.MeshStandardMaterial({
     vertexColors: true,
     flatShading: true,
+    roughness: 1,
+    metalness: 0,
     fog: false,
   })
+  private readonly quality = detectRenderQuality()
+  private readonly surface = new SurfaceMaterial()
+  private readonly environment = new Environment(this.quality)
+  private readonly weather: WeatherSystem
   private readonly terrainGeometry = new THREE.BufferGeometry()
   private readonly positions = new Float32Array(TERRAIN_VERTICES * 3)
   private readonly colors = new Float32Array(TERRAIN_VERTICES * 3)
+  private readonly normals = new Float32Array(TERRAIN_VERTICES * 3)
+  private readonly surfaceCoords = new Float32Array(TERRAIN_VERTICES * 2)
   private readonly road: THREE.Mesh<
     THREE.BufferGeometry,
-    THREE.MeshBasicMaterial
+    THREE.MeshStandardMaterial
   >
   private readonly pools = new Map<ModelKind, THREE.InstancedMesh>()
   private readonly points: CoursePoint[] = []
   private readonly transform = new THREE.Object3D()
+  private readonly cameraTarget = new THREE.Vector3()
   private readonly color = new THREE.Color()
-  private readonly sun = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(19, 1),
-    new THREE.MeshBasicMaterial({ color: '#ffe6b2', fog: false }),
-  )
-  private readonly shadow = new THREE.InstancedMesh(
-    new THREE.CircleGeometry(1, 8),
-    new THREE.MeshBasicMaterial({
-      color: '#25365d',
-      transparent: true,
-      opacity: 0.19,
-      depthWrite: false,
-    }),
-    180,
-  )
+  private readonly colorB = new THREE.Color()
   private readonly spray = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1),
-    new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+    new THREE.IcosahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72 }),
     150,
   )
   private readonly particles: Particle[] = []
-  private rider: THREE.Mesh | null = null
+  private rider: RiderVisual | null = null
   private level: LevelDef | null = null
   private snapshot: GameSnapshot | null = null
   private ground = 0
   private width = 0
   private height = 0
+  private pixelRatio = 1
   private readonly reducedMotion = window.matchMedia(
     '(prefers-reduced-motion: reduce)',
   )
   private contextLost = false
+  private cameraReady = false
+  private cameraTime = 0
   private readonly notice = document.createElement('div')
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.gpu = new THREE.WebGLRenderer({
       canvas,
-      antialias: false,
+      antialias: true,
       alpha: false,
-      powerPreference: 'low-power',
+      powerPreference: 'high-performance',
     })
-    this.gpu.setPixelRatio(1)
     this.gpu.outputColorSpace = THREE.SRGBColorSpace
-    this.scene.add(new THREE.HemisphereLight('#daeaff', '#67738c', 2.2))
-    const sunlight = new THREE.DirectionalLight('#fff0d5', 2.6)
-    sunlight.position.set(-60, 90, 40)
-    this.scene.add(sunlight)
+    this.gpu.toneMapping = THREE.ACESFilmicToneMapping
+    this.gpu.toneMappingExposure = 1.08
+    this.gpu.shadowMap.enabled = true
+    this.gpu.shadowMap.type = THREE.PCFShadowMap
+    this.weather = new WeatherSystem(this.quality, this.reducedMotion.matches)
     this.terrainGeometry.setAttribute(
       'position',
       new THREE.BufferAttribute(this.positions, 3).setUsage(
@@ -110,29 +121,30 @@ export class Renderer implements GameView {
         THREE.DynamicDrawUsage,
       ),
     )
-    this.road = new THREE.Mesh(
-      this.terrainGeometry,
-      new THREE.MeshBasicMaterial({
-        vertexColors: true,
-        side: THREE.DoubleSide,
-      }),
+    this.terrainGeometry.setAttribute(
+      'normal',
+      new THREE.BufferAttribute(this.normals, 3).setUsage(
+        THREE.DynamicDrawUsage,
+      ),
     )
+    this.terrainGeometry.setAttribute(
+      'aSurfaceCoord',
+      new THREE.BufferAttribute(this.surfaceCoords, 2).setUsage(
+        THREE.DynamicDrawUsage,
+      ),
+    )
+    this.road = new THREE.Mesh(this.terrainGeometry, this.surface.material)
     this.road.frustumCulled = false
-    this.scene.add(this.road, this.sun, this.shadow, this.spray)
-    this.shadow.frustumCulled = false
+    this.road.receiveShadow = true
+    this.scene.add(
+      this.environment.root,
+      this.road,
+      this.spray,
+      this.weather.points,
+    )
     this.spray.frustumCulled = false
     this.spray.count = 0
-    this.shadow.count = 0
-    this.material.onBeforeCompile = (shader) => {
-      // A small screen-space dither evokes 15-bit console color without obscuring hazards.
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <dithering_fragment>',
-        `
-        float threshold = mod(gl_FragCoord.x, 2.0) * 2.0 + mod(gl_FragCoord.y, 2.0);
-        gl_FragColor.rgb = floor(gl_FragColor.rgb * 31.0 + threshold / 4.0) / 31.0;
-      `,
-      )
-    }
+    this.spray.castShadow = true
     this.notice.className = 'graphics-notice'
     this.notice.hidden = true
     this.notice.setAttribute('role', 'alert')
@@ -160,9 +172,9 @@ export class Renderer implements GameView {
     if (!w || !h || (w === this.width && h === this.height)) return
     this.width = w
     this.height = h
-    // Cap both axes; DPR never multiplies the cost on a high-density phone.
-    const scale = Math.min(1, 720 / w, 480 / h)
-    this.gpu.setSize(Math.round(w * scale), Math.round(h * scale), false)
+    this.pixelRatio = pixelRatioForViewport(this.quality, w, h)
+    this.gpu.setPixelRatio(this.pixelRatio)
+    this.gpu.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
   }
@@ -175,17 +187,19 @@ export class Renderer implements GameView {
     })
     this.pools.clear()
     if (this.rider) {
-      this.scene.remove(this.rider)
-      this.rider.geometry.dispose()
+      this.scene.remove(this.rider.root)
+      this.rider.dispose()
     }
     this.particles.length = 0
+    this.cameraReady = false
     this.level = level
-    this.scene.background = new THREE.Color(
-      level.id === 'snowboard' ? '#729fce' : level.palette.skyBottom,
-    )
-    this.scene.fog = new THREE.Fog(level.palette.fog, 100, 265)
-    this.rider = new THREE.Mesh(createRider(level.id), this.material)
-    this.scene.add(this.rider)
+    this.scene.background = new THREE.Color(level.palette.skyBottom)
+    this.scene.fog = new THREE.Fog(level.palette.fog, 105, 340)
+    this.environment.configure(level)
+    this.surface.configure(level)
+    this.weather.configure(level)
+    this.rider = createRiderVisual(level.id)
+    this.scene.add(this.rider.root)
     this.spray.material.color.set(level.palette.spray)
     const kinds = new Set<ModelKind>([
       ...level.scenery,
@@ -211,6 +225,8 @@ export class Renderer implements GameView {
       )
       pool.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       pool.frustumCulled = false
+      pool.castShadow = !distant
+      pool.receiveShadow = !distant
       pool.count = 0
       this.pools.set(kind, pool)
       this.scene.add(pool)
@@ -236,23 +252,9 @@ export class Renderer implements GameView {
     pool.setMatrixAt(pool.count++, this.transform.matrix)
   }
 
-  private placeShadow(
-    x: number,
-    y: number,
-    z: number,
-    sx: number,
-    sz: number,
-  ): void {
-    if (this.shadow.count >= 180) return
-    this.transform.position.set(x + 0.7, y + 0.035, z + 0.6)
-    this.transform.rotation.set(-Math.PI / 2, 0, -0.3)
-    this.transform.scale.set(sx, sz, 1)
-    this.transform.updateMatrix()
-    this.shadow.setMatrixAt(this.shadow.count++, this.transform.matrix)
-  }
-
   private terrain(level: LevelDef, time: number): void {
     let offset = 0
+    let surfaceOffset = 0
     const snow = level.id === 'snowboard'
     const water = level.water
     for (let row = 0; row < ROWS; row++) {
@@ -264,31 +266,32 @@ export class Renderer implements GameView {
         const right = CROSS_SECTION[col + 1]
         const lane = left >= -1 && right <= 1
         const edge = !lane && left >= -1.07 && right <= 1.07
-        const band = Math.floor(a.index / 3) % 2
-        const tint = lane
-          ? band === 0
-            ? level.palette.laneA
-            : level.palette.laneB
+        const edgeBand = Math.floor(a.index / 5) % 2
+        const blend =
+          0.5 +
+          Math.sin(a.index * 0.17 + col * 1.7) * 0.21 +
+          Math.sin(a.index * 0.047 - col * 0.8) * 0.12
+        const tintA = lane
+          ? level.palette.laneA
           : edge
-            ? band === 0
-              ? level.palette.rumbleA
-              : level.palette.rumbleB
-            : band === 0
-              ? level.palette.groundA
-              : level.palette.groundB
-        this.color.set(tint)
-        const noise = Math.sin(a.index * 0.67 + col * 2.4) * 0.016
-        this.color.multiplyScalar(
-          lane
-            ? 0.97 + noise + band * 0.025
-            : 0.86 + noise * 2 + (col % 2) * 0.09,
-        )
+            ? level.palette.rumbleA
+            : level.palette.groundA
+        const tintB = lane
+          ? level.palette.laneB
+          : edge
+            ? level.palette.rumbleB
+            : level.palette.groundB
+        this.color
+          .set(tintA)
+          .lerp(this.colorB.set(tintB), edge ? edgeBand : clamp(blend, 0, 1))
+        const noise = Math.sin(a.index * 0.41 + col * 2.4) * 0.012
+        this.color.multiplyScalar(lane ? 0.985 + noise : 0.94 + noise * 1.8)
         if (
           lane &&
           !snow &&
           !water &&
           left === -0.015 &&
-          band === 0 &&
+          Math.floor(a.index / 7) % 2 === 0 &&
           level.palette.centerLine
         ) {
           this.color.set(level.palette.centerLine)
@@ -320,11 +323,45 @@ export class Renderer implements GameView {
           this.positions[offset + 2] = point.z
           this.color.toArray(this.colors, offset)
           offset += 3
+          this.surfaceCoords[surfaceOffset] = u * width
+          this.surfaceCoords[surfaceOffset + 1] =
+            point.index * SEGMENT_LENGTH * WORLD_SCALE
+          surfaceOffset += 2
         }
       }
     }
+    this.updateTerrainNormals()
     this.terrainGeometry.getAttribute('position').needsUpdate = true
     this.terrainGeometry.getAttribute('color').needsUpdate = true
+    this.terrainGeometry.getAttribute('normal').needsUpdate = true
+    this.terrainGeometry.getAttribute('aSurfaceCoord').needsUpdate = true
+  }
+
+  private updateTerrainNormals(): void {
+    for (let offset = 0; offset < this.positions.length; offset += 9) {
+      const ax = this.positions[offset]
+      const ay = this.positions[offset + 1]
+      const az = this.positions[offset + 2]
+      const abx = this.positions[offset + 3] - ax
+      const aby = this.positions[offset + 4] - ay
+      const abz = this.positions[offset + 5] - az
+      const acx = this.positions[offset + 6] - ax
+      const acy = this.positions[offset + 7] - ay
+      const acz = this.positions[offset + 8] - az
+      let nx = aby * acz - abz * acy
+      let ny = abz * acx - abx * acz
+      let nz = abx * acy - aby * acx
+      const length = Math.hypot(nx, ny, nz) || 1
+      nx /= length
+      ny /= length
+      nz /= length
+      for (let vertex = 0; vertex < 3; vertex++) {
+        const normalOffset = offset + vertex * 3
+        this.normals[normalOffset] = nx
+        this.normals[normalOffset + 1] = ny
+        this.normals[normalOffset + 2] = nz
+      }
+    }
   }
 
   handleEffect(effect: SprayEffect): void {
@@ -361,11 +398,10 @@ export class Renderer implements GameView {
   render(previous: GameSnapshot, current: GameSnapshot, alpha: number): void {
     if (this.contextLost || !this.width) return
     if (current.level !== this.level) this.loadLevel(current.level)
-    if (
+    const resetCamera =
       current.track !== this.snapshot?.track ||
       current.position < (this.snapshot?.position ?? 0)
-    )
-      this.particles.length = 0
+    if (resetCamera) this.particles.length = 0
     this.snapshot = current
     const s = interpolateRenderState(previous, current, alpha)
     const level = current.level
@@ -375,7 +411,6 @@ export class Renderer implements GameView {
     this.pools.forEach((pool) => {
       pool.count = 0
     })
-    this.shadow.count = 0
     const width = level.roadWidth * WORLD_SCALE
     for (let i = 16; i < this.points.length; i++) {
       const p = this.points[i]
@@ -398,14 +433,10 @@ export class Renderer implements GameView {
           prop.scale,
           prop.kind === 'building' ? 0 : p.index * 0.27,
         )
-        if (p.z > -65)
-          this.placeShadow(x, p.y + bank, p.z, prop.scale * 2, prop.scale * 1.2)
       }
       for (const prop of seg.obstacles) {
         if (prop.spent) continue
         this.place(prop.kind, p.x + prop.x * WORLD_SCALE, p.y, p.z, prop.scale)
-        if (p.z > -70)
-          this.placeShadow(p.x + prop.x * WORLD_SCALE, p.y, p.z, 2.1, 1.4)
       }
       for (const coin of seg.coins)
         if (!coin.spent) {
@@ -489,27 +520,20 @@ export class Renderer implements GameView {
         2,
       )
     if (level.id === 'skateboard') this.place('bridge', 92, 14, -240, 2.2)
-    this.sun.position.set(116, 110, -380)
     if (this.rider) {
       const bob = Math.sin(s.time * 5) * level.physics.bob * 0.15
-      this.rider.position.set(
+      this.rider.update(s)
+      this.rider.root.position.set(
         s.playerX * WORLD_SCALE,
         s.playerY * WORLD_SCALE + bob,
         0,
       )
-      this.rider.rotation.set(
+      this.rider.root.rotation.set(
         -s.landingImpact * 0.15,
         -s.steer * 0.3 + s.spin,
         -s.lean * 0.65,
       )
-      this.rider.visible = !(s.hurt > 0 && Math.floor(s.time * 12) % 2)
-      this.placeShadow(
-        s.playerX * WORLD_SCALE,
-        0,
-        0,
-        2.2,
-        level.water ? 3.5 : 1.6,
-      )
+      this.rider.root.visible = !(s.hurt > 0 && Math.floor(s.time * 12) % 2)
     }
     this.spray.count = 0
     for (const p of this.particles) {
@@ -524,7 +548,6 @@ export class Renderer implements GameView {
       this.spray.setMatrixAt(this.spray.count++, this.transform.matrix)
     }
     const portrait = this.camera.aspect < 1
-    const distance = portrait ? 37 : 24
     if (this.canvas.dataset.mode === 'menu') {
       this.camera.setViewOffset(
         this.width,
@@ -535,18 +558,61 @@ export class Renderer implements GameView {
         this.height,
       )
     } else this.camera.clearViewOffset()
-    this.camera.position.set(
-      s.playerX * WORLD_SCALE * 0.72,
-      (portrait ? 17 : 12) + s.playerY * WORLD_SCALE * 0.22,
-      distance,
-    )
-    this.camera.lookAt(s.playerX * WORLD_SCALE * 0.36, 1.4, -29)
+    const cameraPose = getChaseCameraPose({
+      aspect: this.camera.aspect,
+      playerX: s.playerX * WORLD_SCALE,
+      playerY: s.playerY * WORLD_SCALE,
+      points: this.points,
+    })
+    const cameraDelta = clamp(s.time - this.cameraTime, 0, 0.1)
+    if (!this.cameraReady || resetCamera) {
+      this.camera.position.set(
+        cameraPose.position.x,
+        cameraPose.position.y,
+        cameraPose.position.z,
+      )
+      this.cameraTarget.set(
+        cameraPose.target.x,
+        cameraPose.target.y,
+        cameraPose.target.z,
+      )
+      this.cameraReady = true
+    } else {
+      const horizontalBlend = 1 - Math.exp(-cameraDelta * 9)
+      const targetBlend = 1 - Math.exp(-cameraDelta * 8)
+      this.camera.position.x +=
+        (cameraPose.position.x - this.camera.position.x) * horizontalBlend
+      this.camera.position.y = smoothCameraHeight(
+        this.camera.position.y,
+        cameraPose.position.y,
+        cameraDelta,
+        cameraPose.minimumHeight,
+      )
+      this.camera.position.z +=
+        (cameraPose.position.z - this.camera.position.z) * horizontalBlend
+      this.cameraTarget.x +=
+        (cameraPose.target.x - this.cameraTarget.x) * targetBlend
+      this.cameraTarget.y +=
+        (cameraPose.target.y - this.cameraTarget.y) * targetBlend
+      this.cameraTarget.z +=
+        (cameraPose.target.z - this.cameraTarget.z) * targetBlend
+    }
+    this.cameraTime = s.time
+    this.camera.lookAt(this.cameraTarget)
     if (!this.reducedMotion.matches)
       this.camera.rotateZ(clamp(s.lean * 0.035, -0.025, 0.025))
+    const focusX = s.playerX * WORLD_SCALE * 0.48
+    this.surface.update(s.time, s.position * WORLD_SCALE)
+    this.environment.update(this.camera, focusX)
+    this.weather.update(
+      s.time,
+      s.position * WORLD_SCALE,
+      focusX,
+      this.pixelRatio,
+    )
     this.pools.forEach((pool) => {
       pool.instanceMatrix.needsUpdate = true
     })
-    this.shadow.instanceMatrix.needsUpdate = true
     this.spray.instanceMatrix.needsUpdate = true
     this.gpu.render(this.scene, this.camera)
   }
@@ -562,16 +628,13 @@ export class Renderer implements GameView {
       pool.geometry.dispose()
       pool.dispose()
     })
-    this.rider?.geometry.dispose()
+    this.rider?.dispose()
     this.terrainGeometry.dispose()
-    this.road.material.dispose()
+    this.surface.dispose()
     this.material.dispose()
     this.distantMaterial.dispose()
-    this.sun.geometry.dispose()
-    this.sun.material.dispose()
-    this.shadow.geometry.dispose()
-    this.shadow.material.dispose()
-    this.shadow.dispose()
+    this.environment.dispose()
+    this.weather.dispose()
     this.spray.geometry.dispose()
     this.spray.material.dispose()
     this.spray.dispose()
