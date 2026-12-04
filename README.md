@@ -43,7 +43,7 @@ Deliberately tiny. Two things to learn, and on Easy only one of them.
 | ---------- | ---------------------------------------------------------------------------------------------------------------------- |
 | **Easy**   | Steering only — no jump button to worry about. You cannot fall off the run and you cannot lose. Built for 5-and-under. |
 | **Medium** | Faster, more obstacles, jump unlocked, three lives.                                                                    |
-| **Hard**   | Full speed, packed course, two lives, no steering assist.                                                              |
+| **Hard**   | Fastest rides, more hazards than Medium, two lives, no steering assist.                                                |
 
 Easy mode is genuinely unlosable: the edges of the run are soft walls, there are
 no lives, and a gentle auto-assist steers away from obstacles. A small child can
