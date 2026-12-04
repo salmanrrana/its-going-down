@@ -1,5 +1,6 @@
 import type { SteeringSource } from '../../core/steering'
 import type { Track } from '../track'
+import type { TrafficSnapshot } from '../traffic'
 import type { LevelDef } from '../types'
 
 export type GamePhase =
@@ -38,13 +39,14 @@ export interface HudState {
 }
 
 /**
- * Scalar simulation values for one tick. Track and level intentionally remain
+ * Player values and independent traffic poses for one tick. Track and level remain
  * shared live references until the rendering boundary needs independently owned
  * world data; consumers must treat them as read-only.
  */
 export interface GameSnapshot {
   readonly track: Track
   readonly level: LevelDef
+  readonly traffic: readonly TrafficSnapshot[]
   readonly phase: GamePhase
   readonly playerX: number
   readonly playerY: number

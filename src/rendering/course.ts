@@ -54,6 +54,21 @@ export function courseHeightAt(track: Track, position: number): number {
   return lerp(track.segments[index].y, next.y, row - index)
 }
 
+/** Read the ground pitch across a rider's footprint. */
+export function coursePitchAt(track: Track, position: number): number {
+  const span = SEGMENT_LENGTH * 1.35
+  return Math.atan2(
+    courseHeightAt(track, position + span) -
+      courseHeightAt(track, position - span),
+    span * 2,
+  )
+}
+
+/** Convert a camera-relative z into a fractional row in the rendered course. */
+export function courseRowAt(points: readonly CoursePoint[], z: number): number {
+  return (points[0].z - z) / (SEGMENT_LENGTH * WORLD_SCALE)
+}
+
 /** Add the rendered bank and water shape above the longitudinal course height. */
 export function surfaceOffset(
   level: LevelDef,

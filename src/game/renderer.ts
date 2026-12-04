@@ -8,7 +8,7 @@ import { createProp, type ModelKind } from '../rendering/models'
 import { createRiderVisual, type RiderVisual } from '../rendering/rider'
 import { getChaseCameraPose, smoothCameraHeight } from '../rendering/camera'
 import {
-  courseHeightAt,
+  coursePitchAt,
   sampleCourse,
   surfaceOffset,
   WORLD_SCALE,
@@ -22,6 +22,7 @@ import {
 } from '../rendering/quality'
 import { SurfaceMaterial } from '../rendering/surface-material'
 import { SpraySystem } from '../rendering/spray'
+import { TrafficVisuals } from '../rendering/traffic'
 import { WeatherSystem } from '../rendering/weather'
 import { SEGMENT_LENGTH } from './track'
 export { PLAYER_HALF_WIDTH } from './constants'
@@ -69,6 +70,10 @@ export class Renderer implements GameView {
   private readonly color = new THREE.Color()
   private readonly colorB = new THREE.Color()
   private readonly spray = new SpraySystem(this.quality)
+  private readonly traffic = new TrafficVisuals(
+    this.scene,
+    this.quality.tier === 'desktop',
+  )
   private rider: RiderVisual | null = null
   private level: LevelDef | null = null
   private snapshot: GameSnapshot | null = null
@@ -170,6 +175,7 @@ export class Renderer implements GameView {
       pool.dispose()
     })
     this.pools.clear()
+    this.traffic.dispose()
     if (this.rider) {
       this.scene.remove(this.rider.root)
       this.rider.dispose()
@@ -340,6 +346,7 @@ export class Renderer implements GameView {
     if (resetCamera) {
       this.spray.reset()
       this.rider?.reset()
+      this.traffic.reset()
       // Render-only randomness: each run gets a different sky without touching the simulation.
       this.environment.startRun((Math.random() * 0x1_0000_0000) >>> 0)
     }
@@ -431,13 +438,7 @@ export class Renderer implements GameView {
     }
     let heading = 0
     if (this.rider) {
-      // Sample across the equipment's footprint, keeping pitch continuous between rows.
-      const span = SEGMENT_LENGTH * 1.35
-      const slope = Math.atan2(
-        courseHeightAt(current.track, s.position + span) -
-          courseHeightAt(current.track, s.position - span),
-        span * 2,
-      )
+      const slope = coursePitchAt(current.track, s.position)
       const motion = this.rider.update(s, delta, slope)
       heading = motion.heading
       this.rider.root.position.set(
@@ -448,6 +449,14 @@ export class Renderer implements GameView {
       this.rider.root.rotation.set(motion.pitch, heading, motion.roll, 'YXZ')
       this.rider.root.visible = !(s.hurt > 0 && Math.floor(s.time * 12) % 2)
     }
+    const traffic = this.traffic.render(
+      previous,
+      current,
+      s,
+      this.points,
+      clamp(alpha, 0, 1),
+      delta,
+    )
     if (this.reducedMotion.matches) {
       this.spray.reset()
     } else {
@@ -461,6 +470,8 @@ export class Renderer implements GameView {
           this.pixelRatio *
           this.camera.projectionMatrix.elements[5] *
           0.5,
+        traffic,
+        this.points,
       )
     }
     const portrait = this.camera.aspect < 1
@@ -544,6 +555,7 @@ export class Renderer implements GameView {
       pool.dispose()
     })
     this.rider?.dispose()
+    this.traffic.dispose()
     this.terrainGeometry.dispose()
     this.surface.dispose()
     this.material.dispose()

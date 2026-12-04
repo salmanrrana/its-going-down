@@ -397,6 +397,7 @@ export const DIFFICULTIES: DifficultyDef[] = [
     scoreScale: 1,
     assist: 0.55,
     minGap: 1100,
+    traffic: null,
   },
   {
     id: 'medium',
@@ -410,6 +411,15 @@ export const DIFFICULTIES: DifficultyDef[] = [
     scoreScale: 1.6,
     assist: 0.15,
     minGap: 780,
+    traffic: {
+      maxRiders: 8,
+      spawnSpacing: 9000,
+      speedRange: [0.55, 0.66],
+      weaveInterval: 2.7,
+      tellSeconds: 0.48,
+      reactionSeconds: 0.8,
+      lateralSpeed: 1800,
+    },
   },
   {
     id: 'hard',
@@ -423,6 +433,15 @@ export const DIFFICULTIES: DifficultyDef[] = [
     scoreScale: 2.5,
     assist: 0,
     minGap: 560,
+    traffic: {
+      maxRiders: 12,
+      spawnSpacing: 5700,
+      speedRange: [0.61, 0.73],
+      weaveInterval: 1.6,
+      tellSeconds: 0.32,
+      reactionSeconds: 0.55,
+      lateralSpeed: 2300,
+    },
   },
 ]
 

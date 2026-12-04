@@ -6,6 +6,7 @@ import {
   PLAYER_HALF_WIDTH,
   RAMP_MAX_LAUNCH_SCALE,
   RAMP_MIN_LAUNCH_SCALE,
+  TRAFFIC_HALF_WIDTH,
 } from './constants'
 import type {
   GameEvent,
@@ -24,6 +25,7 @@ import {
   type Segment,
   type Track,
 } from './track'
+import { Traffic, trafficCrossing, trafficXAt } from './traffic'
 import type { DifficultyDef, LevelDef } from './types'
 
 export type {
@@ -44,6 +46,7 @@ const CRASH_RECOVERY_SECONDS = 0.9
 
 export class Game {
   private track: Track
+  private readonly traffic: Traffic | null
   private phase: GamePhase = 'countdown'
 
   private playerX = 0
@@ -90,6 +93,10 @@ export class Game {
     private readonly options: GameOptions = {},
   ) {
     this.track = generateTrack(level, difficulty, seed)
+    this.traffic =
+      !options.attract && difficulty.traffic
+        ? new Traffic(this.track, level, difficulty, difficulty.traffic, seed)
+        : null
     this.maxLives = difficulty.lives
     this.lives = difficulty.lives
     this.topSpeed = level.physics.topSpeed * difficulty.speedScale
@@ -193,6 +200,13 @@ export class Game {
     this.crashRecovery = Math.max(0, this.crashRecovery - dt)
     this.speed = clamp(this.speed, 0, this.topSpeed * 1.08)
     this.position += this.speed * dt
+    if (running) {
+      this.traffic?.step(dt, {
+        position: this.position,
+        x: this.playerX,
+        lateralVelocity: this.lateralV,
+      })
+    }
 
     const seg = this.segmentAt(this.position)
     const offSurface = Math.abs(this.playerX) > seg.width
@@ -366,6 +380,11 @@ export class Game {
 
     if (running && !attract) {
       this.resolveCollisions(previousPosition, previousPlayerX, previousPlayerY)
+      this.resolveTrafficCollisions(
+        previousPosition,
+        previousPlayerX,
+        previousPlayerY,
+      )
       if (!this.isActive()) {
         this.pushHud()
         this.events.push({ type: 'run-ended', stats: this.stats })
@@ -421,19 +440,45 @@ export class Game {
     const relX = this.playerX
     const startSeg = Math.floor(this.position / SEGMENT_LENGTH)
     const segs = this.track.segments
+    let nearestDistance = 22 * SEGMENT_LENGTH
+    let targetX = relX
+    for (const rider of this.traffic?.active ?? []) {
+      const closing = this.speed - rider.speed
+      const distance = rider.position - this.position
+      if (rider.spent || distance < 0 || closing <= 0) continue
+      const seconds = distance / closing
+      const encounter = seconds * this.speed
+      if (encounter >= nearestDistance) continue
+      const predicted = trafficXAt(rider, seconds)
+      if (
+        Math.abs(predicted - relX) <
+        TRAFFIC_HALF_WIDTH + PLAYER_HALF_WIDTH + 160
+      ) {
+        nearestDistance = encounter
+        targetX = predicted
+      }
+    }
     for (let i = startSeg; i < Math.min(startSeg + 22, segs.length); i++) {
       const seg = segs[i]
+      if (seg.z - this.position > nearestDistance) break
       for (const ob of seg.obstacles) {
         if (ob.spent) continue
         const dx = ob.x - relX
         if (Math.abs(dx) < OBSTACLE_HALF_WIDTH + PLAYER_HALF_WIDTH + 160) {
-          const away = dx > 0 ? -1 : 1
-          const room = away < 0 ? relX + seg.width : seg.width - relX
-          return room > 700 ? away : -away
+          return this.steerAway(ob.x, seg.width)
         }
       }
     }
-    return 0
+    return nearestDistance < 22 * SEGMENT_LENGTH
+      ? this.steerAway(targetX, segs[startSeg].width)
+      : 0
+  }
+
+  /** Push away from a predicted contact, reversing when the road edge is too close. */
+  private steerAway(hazardX: number, width: number): number {
+    const away = hazardX > this.playerX ? -1 : 1
+    const room = away < 0 ? this.playerX + width : width - this.playerX
+    return room > 700 ? away : -away
   }
 
   private resolveCollisions(
@@ -478,6 +523,40 @@ export class Game {
           continue
         }
         ob.spent = true
+        this.crash()
+        return
+      }
+    }
+  }
+
+  /** Check both moving poses at their exact longitudinal crossing, including jumps. */
+  private resolveTrafficCollisions(
+    previousPosition: number,
+    previousPlayerX: number,
+    previousPlayerY: number,
+  ): void {
+    const traffic = this.traffic
+    if (!traffic || this.invulnerable > 0) return
+    for (const rider of traffic.active) {
+      if (rider.spent) continue
+      const previous = this.previousState.traffic.find(
+        (other) => other.id === rider.id,
+      )
+      if (!previous) continue
+      const contact = trafficCrossing(
+        previous.position - previousPosition,
+        rider.position - this.position,
+      )
+      if (contact === null) continue
+      const contactX = lerp(previousPlayerX, this.playerX, contact)
+      const riderX = lerp(previous.x, rider.x, contact)
+      if (Math.abs(contactX - riderX) > PLAYER_HALF_WIDTH + TRAFFIC_HALF_WIDTH)
+        continue
+      traffic.spend(rider.id)
+      if (lerp(previousPlayerY, this.playerY, contact) > JUMP_CLEARANCE) {
+        this.addScore(120)
+        this.bumpCombo()
+      } else {
         this.crash()
         return
       }
@@ -595,6 +674,7 @@ export class Game {
     return {
       track: this.track,
       level: this.level,
+      traffic: this.traffic?.snapshot() ?? [],
       phase: this.phase,
       playerX: this.playerX,
       playerY: this.playerY,

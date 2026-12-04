@@ -82,14 +82,7 @@ export type SceneryKind =
   | 'reed'
 
 export type ObstacleKind =
-  | 'rock'
-  | 'tree'
-  | 'cone'
-  | 'barrel'
-  | 'log'
-  | 'car'
-  | 'hydrant'
-  | 'crate'
+  'rock' | 'tree' | 'cone' | 'barrel' | 'log' | 'car' | 'hydrant' | 'crate'
 
 export interface LevelDef {
   id: LevelId
@@ -125,6 +118,20 @@ export interface LevelDef {
   water: boolean
 }
 
+export interface TrafficConfig {
+  /** Most riders active at a time. */
+  maxRiders: number
+  /** Average player travel between spawn attempts, in world units. */
+  spawnSpacing: number
+  /** Cruise speed range as a fraction of the player's top speed. */
+  speedRange: readonly [number, number]
+  /** Average seconds between optional lane changes. */
+  weaveInterval: number
+  tellSeconds: number
+  reactionSeconds: number
+  lateralSpeed: number
+}
+
 export interface DifficultyDef {
   id: DifficultyId
   name: string
@@ -144,4 +151,6 @@ export interface DifficultyDef {
   assist: number
   /** Minimum gap between obstacles, in world units of lateral space. */
   minGap: number
+  /** Downhill riders, or null for a clear course. */
+  traffic: TrafficConfig | null
 }

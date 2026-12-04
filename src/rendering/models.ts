@@ -256,6 +256,33 @@ export function createRider(id: LevelId): THREE.BufferGeometry {
   return m.finish()
 }
 
+/** Find the red body panels once, so a pooled vehicle can change livery in place. */
+export function vehicleColorSetter(
+  geometry: THREE.BufferGeometry,
+): (color: number) => void {
+  const attribute = geometry.getAttribute('color')
+  const original = new THREE.Color(RED)
+  const red = Math.fround(original.r)
+  const green = Math.fround(original.g)
+  const blue = Math.fround(original.b)
+  const panels: number[] = []
+  const tint = new THREE.Color()
+  for (let i = 0; i < attribute.count; i++) {
+    if (
+      attribute.getX(i) === red &&
+      attribute.getY(i) === green &&
+      attribute.getZ(i) === blue
+    ) {
+      panels.push(i)
+    }
+  }
+  return (color) => {
+    tint.setHex(color)
+    for (const i of panels) attribute.setXYZ(i, tint.r, tint.g, tint.b)
+    attribute.needsUpdate = true
+  }
+}
+
 export function createProp(
   kind: ModelKind,
   level: LevelDef,

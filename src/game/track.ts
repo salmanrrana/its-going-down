@@ -1,10 +1,18 @@
 import { makeRng } from '../core/math'
 import { RAMP_MAX_LAUNCH_SCALE } from './constants'
-import type { DifficultyDef, LevelDef, ObstacleKind, SceneryKind } from './types'
+import type {
+  DifficultyDef,
+  LevelDef,
+  ObstacleKind,
+  SceneryKind,
+} from './types'
 
 export const SEGMENT_LENGTH = 200
 /** How many segments ahead we project. Tuned for depth without wasted fill. */
 export const DRAW_DISTANCE = 240
+/** Clear stretches at the beginning and end of the course. */
+export const INTRO_SEGMENTS = 90
+export const OUTRO_SEGMENTS = 60
 
 export interface Prop {
   /** Lateral offset from centre, in world units. Player half-width is ~260. */
@@ -47,7 +55,8 @@ export function rampLandingClearanceSegments(
 ): number {
   const maxSpeed = level.physics.topSpeed * difficulty.speedScale * 1.08
   const maxFlightSeconds =
-    (2 * level.physics.jumpImpulse * RAMP_MAX_LAUNCH_SCALE) / level.physics.gravity
+    (2 * level.physics.jumpImpulse * RAMP_MAX_LAUNCH_SCALE) /
+    level.physics.gravity
   return Math.ceil((maxSpeed * maxFlightSeconds) / SEGMENT_LENGTH) + 6
 }
 
@@ -99,9 +108,9 @@ export function generateTrack(
   const count = level.length
   const rampLandingSegments = rampLandingClearanceSegments(level, difficulty)
   // Leading run-up with no hazards so the player can find their feet.
-  const introSegments = 90
+  const introSegments = INTRO_SEGMENTS
   // Clear final stretch so the finish never feels cheap.
-  const outroSegments = 60
+  const outroSegments = OUTRO_SEGMENTS
 
   for (let i = 0; i < count; i++) {
     // Ease the curve and hills in from zero so the start is always straight.
@@ -168,7 +177,11 @@ export function generateTrack(
     if (seg.ramp) continue
     // Don't drop obstacles into a ramp's landing zone.
     let nearRamp = false
-    for (let j = Math.max(0, i - rampLandingSegments); j < Math.min(count, i + 4); j++) {
+    for (
+      let j = Math.max(0, i - rampLandingSegments);
+      j < Math.min(count, i + 4);
+      j++
+    ) {
       if (segments[j].ramp) {
         nearRamp = true
         break
@@ -178,7 +191,8 @@ export function generateTrack(
 
     const kinds = level.obstacles
     // How many hazards in this cluster. Easy mode stays at one, always.
-    const maxCluster = difficulty.id === 'easy' ? 1 : difficulty.id === 'medium' ? 2 : 3
+    const maxCluster =
+      difficulty.id === 'easy' ? 1 : difficulty.id === 'medium' ? 2 : 3
     const cluster = 1 + Math.floor(rng() * maxCluster)
 
     // Build the cluster inside a lane model so a gap is guaranteed. We slice

@@ -3,15 +3,20 @@ import { clamp, damp, lerp } from '../core/math'
 import type { RenderState } from '../game/render-state'
 import type { LevelId } from '../game/types'
 import { travelHeading } from './course'
-import { createRider } from './models'
+import { createRider, vehicleColorSetter } from './models'
 
 interface RiderRig {
   readonly root: THREE.Group
   pose(state: RenderState, motion: RiderMotion): void
+  /** Recolour clothing or the body panels when a pooled rig gets a new rider. */
+  setColor(color: number): void
   dispose(): void
 }
 
-export interface RiderVisual extends Pick<RiderRig, 'root' | 'dispose'> {
+export interface RiderVisual extends Pick<
+  RiderRig,
+  'root' | 'dispose' | 'setColor'
+> {
   /** Pose the local joints and return the motion used to place the root. */
   update(state: RenderState, delta?: number, slope?: number): RiderMotion
   reset(): void
@@ -538,7 +543,15 @@ function createAthlete(id: LevelId): RiderRig {
   // Keep the complete pose above the wheel contact plane; the renderer positions this outer root.
   rig.root.position.y = id === 'skateboard' ? 0.4 : 0
   root.add(rig.root)
-  return { root, pose, dispose: () => rig.dispose() }
+  return {
+    root,
+    pose,
+    setColor: (color) => {
+      rig.materials.shell.color.setHex(color)
+      rig.materials.accent.color.setHex(color)
+    },
+    dispose: () => rig.dispose(),
+  }
 }
 
 /** Build a vehicle with an independent steering wheel on the sprung chassis. */
@@ -566,6 +579,7 @@ function createVehicle(id: LevelId): RiderRig {
   rig.root.add(wheel)
   return {
     root: rig.root,
+    setColor: vehicleColorSetter(geometry),
     pose: (state) => {
       wheel.rotation.z = -state.steer * 0.5
     },
@@ -585,6 +599,7 @@ export function createRiderVisual(id: LevelId, bob?: number): RiderVisual {
   const motion = new RiderMotion(id, bob)
   return {
     root: rig.root,
+    setColor: rig.setColor,
     dispose: rig.dispose,
     update: (state, delta = 1 / 60, slope = 0) => {
       motion.update(state, delta, slope)

@@ -6,11 +6,14 @@ import { SEGMENT_LENGTH, type Track } from '../game/track'
 import type { LevelDef, LevelId } from '../game/types'
 import {
   courseHeightAt,
+  courseRowAt,
   surfaceOffset,
   travelHeading,
   WORLD_SCALE,
+  type CoursePoint,
 } from './course'
 import type { RenderQuality } from './quality'
+import type { TrafficSpraySource } from './traffic'
 
 const enum Particle {
   Powder,
@@ -841,6 +844,53 @@ export class SpraySystem {
     }
   }
 
+  /** Add a light trail for nearby traffic after player births, using the same particle pool. */
+  private emitTraffic(
+    sources: readonly TrafficSpraySource[],
+    player: RenderState,
+    dt: number,
+    track: Track,
+    level: LevelDef,
+    profile: SprayProfile,
+  ): void {
+    if (dt <= 0 || this.quality.tier === 'mobile') return
+    const birth = this.birth
+    for (const { id, state } of sources) {
+      const distance = state.position - player.position
+      if (distance > 14000 || distance < -2600 || state.speed01 < 0.22) continue
+      if (!level.water && Math.abs(state.carve) < 0.12) continue
+      const rate = level.water ? 18 : 12
+      const clock = state.time * rate + id * 0.618
+      const first = Math.floor(clock - dt * rate) + 1
+      for (let tick = first; tick <= Math.floor(clock); tick++) {
+        if (this.count >= this.quality.sprayParticles * 0.72) return
+        const side = tick % 2 ? 1 : -1
+        const stream =
+          profile.streams[
+            level.water && tick % 3 === 0 ? profile.streams.length - 1 : 0
+          ]
+        birth.age = (clock - tick) / rate
+        birth.time = state.time
+        birth.x =
+          (state.playerX - state.lateralVelocity * birth.age) * WORLD_SCALE
+        birth.z = (state.position - state.speed * birth.age) * WORLD_SCALE
+        birth.heading = travelHeading(
+          state.speed,
+          state.lateralVelocity,
+          state.steer,
+        )
+        birth.offsetX = stream.side * side
+        birth.offsetZ = level.water ? 2.45 : stream.tail
+        birth.lateral = state.lateralVelocity * WORLD_SCALE
+        birth.speed = state.speed * WORLD_SCALE
+        birth.power = 0.48
+        birth.angle = side > 0 ? -0.2 : Math.PI + 0.2
+        birth.size = 0.8
+        this.spawn(stream.particle, track, level, birth)
+      }
+    }
+  }
+
   /** Advance real particle positions, then rebase the visible buffers around the player. */
   render(
     s: RenderState,
@@ -849,6 +899,8 @@ export class SpraySystem {
     heading: number,
     dt: number,
     projectionPixels: number,
+    traffic: readonly TrafficSpraySource[] = [],
+    course?: readonly CoursePoint[],
   ): void {
     const level = this.level
     if (!level) return
@@ -899,6 +951,7 @@ export class SpraySystem {
       if (event) this.emitBurst(event, s.time, dt, track, level, profile)
     }
     this.emitStreams(s, heading, dt, track, level, profile)
+    this.emitTraffic(traffic, s, dt, track, level, profile)
     this.previous = s
     this.previousHeading = heading
     this.points.visible = this.count > 0
@@ -920,11 +973,20 @@ export class SpraySystem {
         this.size[i] * lerp(0.82, style.growth, t) * lerp(0.72, 1, fadeIn)
       const color = type === primary ? this.primaryTint : COLORS[type]
       const tone = this.tone[i]
+      const z = travel - this.z[i]
+      let courseX = 0
+      if (course) {
+        const row = courseRowAt(course, z)
+        const index = Math.floor(row)
+        const a = course[index]
+        const b = course[index + 1]
+        if (a && b) courseX = lerp(a.x, b.x, row - index)
+      }
       this.positions.setXYZ(
         i,
-        this.x[i],
+        this.x[i] + courseX,
         this.y[i] - ground * WORLD_SCALE,
-        travel - this.z[i],
+        z,
       )
       this.colors.setXYZ(i, color.r * tone, color.g * tone, color.b * tone)
       this.appearance.setXYZW(i, size, alpha, style.softness, style.aspect)

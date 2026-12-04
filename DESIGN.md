@@ -87,6 +87,12 @@ The antialiased renderer uses sRGB output and ACES filmic tone mapping. Its pixe
 
 UI surfaces are mostly flat. Offset ink text shadows keep display lettering readable over scenery; menu gradients and the tinted modal backdrop separate controls from the course. Controls use short hover lifts rather than decorative surface shadows.
 
+### Traffic
+
+Medium and Hard add other riders and vehicles from the same sport, with varied colours drawn from the run seed. They emerge from the distance fog and lean or turn before changing lanes. Hard puts more riders on the course, with faster cruise speeds and more frequent weaves. Riders yield before close overtakes, keep at least one passing gap open through static clusters, and take the shoulder around ramp landings.
+
+Traffic shares the player's articulated rigs and interpolates between simulation ticks. Desktop traffic adds light carve spray and wakes within the shared particle budget. Phones keep every rider visible and omit their spray and cast shadows.
+
 ## Shapes
 
 Scenery retains faceted rocks, angular mountain silhouettes, and tiered snow-covered trees. Articulated athletes combine rounded joints and connected limbs with sport-specific boots, helmets, goggles, boards, and skates. Boards have curved outlines and lifted tips; vehicle models retain recognizable bodies and moving steering wheels. Repeated props are instanced; geometry is authored in source and materials are reused. UI controls are compact rectangles with small corner radii, simple solid fills, and clear icon silhouettes.
