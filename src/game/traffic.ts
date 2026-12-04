@@ -42,6 +42,7 @@ export interface TrafficSnapshot {
   readonly lateralVelocity: number
   readonly steer: number
   readonly turn: TrafficTurn | null
+  readonly fallSeconds: number | null
   readonly spent: boolean
 }
 
@@ -54,6 +55,7 @@ interface Rider {
   lateralVelocity: number
   steer: number
   turn: TrafficTurn | null
+  fallSeconds: number | null
   spent: boolean
   cruise: number
   nextWeave: number
@@ -226,6 +228,7 @@ export class Traffic {
         lateralVelocity,
         steer,
         turn,
+        fallSeconds,
         spent,
       }) => ({
         id,
@@ -236,15 +239,27 @@ export class Traffic {
         lateralVelocity,
         steer,
         turn,
+        fallSeconds,
         spent,
       }),
     )
   }
 
-  /** Retire an impact or a successful jump from later collision checks. */
+  /** Retire a successful jump from later collision checks. */
   spend(id: number): void {
     const rider = this.riders.find((other) => other.id === id)
     if (rider) rider.spent = true
+  }
+
+  /** Cancel lane changes and start the slide at the point of impact. */
+  knockDown(id: number): void {
+    const rider = this.riders.find((other) => other.id === id)
+    if (!rider || rider.spent) return
+    rider.spent = true
+    rider.fallSeconds = 0
+    rider.turn = null
+    rider.steer = 0
+    rider.lateralVelocity = 0
   }
 
   /** Advance front to back so the following rider can yield to its leader's new position. */
@@ -260,8 +275,16 @@ export class Traffic {
         this.riders.splice(i, 1)
       }
     }
-    for (let i = 0; i < this.riders.length; i++) {
-      this.advance(this.riders[i], this.riders[i - 1], dt, player)
+    let leader: Rider | undefined
+    for (const rider of this.riders) {
+      if (rider.fallSeconds !== null) {
+        rider.fallSeconds += dt
+        rider.speed = Math.max(0, rider.speed - BRAKE * 3 * dt)
+        rider.position += rider.speed * dt
+        continue
+      }
+      this.advance(rider, leader, dt, player)
+      leader = rider
     }
     if (player.position >= this.nextSpawn) {
       this.nextSpawn =
@@ -345,6 +368,7 @@ export class Traffic {
         lateralVelocity: 0,
         steer: 0,
         turn: null,
+        fallSeconds: null,
         spent: false,
         cruise,
         nextWeave:
