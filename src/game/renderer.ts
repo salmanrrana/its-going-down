@@ -49,13 +49,6 @@ export class Renderer implements GameView {
     roughness: 0.76,
     metalness: 0.015,
   })
-  private readonly distantMaterial = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    flatShading: true,
-    roughness: 1,
-    metalness: 0,
-    fog: false,
-  })
   private readonly quality = detectRenderQuality()
   private readonly surface = new SurfaceMaterial()
   private readonly environment = new Environment(this.quality)
@@ -208,25 +201,21 @@ export class Renderer implements GameView {
       'coin',
       'ramp',
       'gate',
-      'mountain',
-      'cloud',
       'chalet',
-      'bridge',
       'grandstand',
       'sail',
       'wake',
     ])
     for (const kind of kinds) {
-      const distant = kind === 'mountain' || kind === 'cloud'
       const pool = new THREE.InstancedMesh(
         createProp(kind, level),
-        distant ? this.distantMaterial : this.material,
+        this.material,
         PROP_CAPACITY,
       )
       pool.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       pool.frustumCulled = false
-      pool.castShadow = !distant
-      pool.receiveShadow = !distant
+      pool.castShadow = true
+      pool.receiveShadow = true
       pool.count = 0
       this.pools.set(kind, pool)
       this.scene.add(pool)
@@ -401,7 +390,11 @@ export class Renderer implements GameView {
     const resetCamera =
       current.track !== this.snapshot?.track ||
       current.position < (this.snapshot?.position ?? 0)
-    if (resetCamera) this.particles.length = 0
+    if (resetCamera) {
+      this.particles.length = 0
+      // Render-only randomness: each run gets a different sky without touching the simulation.
+      this.environment.startRun((Math.random() * 0x1_0000_0000) >>> 0)
+    }
     this.snapshot = current
     const s = interpolateRenderState(previous, current, alpha)
     const level = current.level
@@ -493,33 +486,6 @@ export class Renderer implements GameView {
       if (p.index === current.track.segments.length - 12)
         this.place('gate', p.x, p.y, p.z, width * 1.04, 1, 1)
     }
-    // Layered low-poly peaks remain beyond the fog; the road dissolves into them.
-    for (let i = 0; i < 13; i++) {
-      const x = (i - 6) * 63 - s.playerX * WORLD_SCALE * 0.18
-      const peakHeight =
-        (snow ? 115 : level.id === 'car' ? 95 : 48) + Math.sin(i * 4.7) * 28
-      this.place(
-        'mountain',
-        x,
-        peakHeight * 0.19 - 4,
-        -335 - (i % 3) * 36,
-        70 + (i % 3) * 12,
-        peakHeight,
-        60,
-        i * 0.8,
-      )
-    }
-    for (let i = 0; i < 6; i++)
-      this.place(
-        'cloud',
-        (i - 2.5) * 76,
-        74 + (i % 3) * 13,
-        -340,
-        2 + (i % 2),
-        2,
-        2,
-      )
-    if (level.id === 'skateboard') this.place('bridge', 92, 14, -240, 2.2)
     if (this.rider) {
       const bob = Math.sin(s.time * 5) * level.physics.bob * 0.15
       this.rider.update(s)
@@ -603,7 +569,7 @@ export class Renderer implements GameView {
       this.camera.rotateZ(clamp(s.lean * 0.035, -0.025, 0.025))
     const focusX = s.playerX * WORLD_SCALE * 0.48
     this.surface.update(s.time, s.position * WORLD_SCALE)
-    this.environment.update(this.camera, focusX)
+    this.environment.update(this.camera, focusX, s.time)
     this.weather.update(
       s.time,
       s.position * WORLD_SCALE,
@@ -632,7 +598,6 @@ export class Renderer implements GameView {
     this.terrainGeometry.dispose()
     this.surface.dispose()
     this.material.dispose()
-    this.distantMaterial.dispose()
     this.environment.dispose()
     this.weather.dispose()
     this.spray.geometry.dispose()

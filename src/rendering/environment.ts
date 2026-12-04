@@ -1,6 +1,15 @@
 import * as THREE from 'three'
 import type { LevelDef } from '../game/types'
+import { createProp, type ModelKind } from './models'
 import type { RenderQuality } from './quality'
+
+/** Distant instanced props the environment owns (placed beyond the course fog). */
+const DISTANT_KINDS = [
+  'mountain',
+  'cloud',
+  'bridge',
+] as const satisfies readonly ModelKind[]
+type DistantKind = (typeof DISTANT_KINDS)[number]
 
 interface SkyUniforms {
   [key: string]: THREE.IUniform
@@ -53,7 +62,11 @@ function opaqueColor(value: string): string {
   return rgba ? `rgb(${rgba[1]},${rgba[2]},${rgba[3]})` : value
 }
 
-/** Sky, distant depth layers, and the single shadow-casting sun. */
+/**
+ * Sky, distant depth layers, and the single shadow-casting sun.
+ * The renderer calls `configure` when the level changes, `startRun` whenever a
+ * new run (or attract loop) begins, and `update` once per rendered frame.
+ */
 export class Environment {
   readonly root = new THREE.Group()
   readonly sunlight = new THREE.DirectionalLight('#fff3dd', 3.2)
@@ -69,6 +82,24 @@ export class Environment {
     THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   >
   private readonly lightTarget = new THREE.Object3D()
+  private readonly distantMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 1,
+    metalness: 0,
+    fog: false,
+  })
+  private readonly landmarkMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    flatShading: true,
+    roughness: 0.76,
+    metalness: 0.015,
+  })
+  private readonly distant = new Map<DistantKind, THREE.InstancedMesh>()
+  private readonly transform = new THREE.Object3D()
+  private level: LevelDef | null = null
+  /** Render-only random seed for the current run; never feeds the simulation. */
+  private runSeed = 0
 
   constructor(quality: RenderQuality) {
     this.skyUniforms = {
@@ -163,6 +194,21 @@ export class Environment {
   }
 
   configure(level: LevelDef): void {
+    this.level = level
+    this.disposeDistant()
+    for (const kind of DISTANT_KINDS) {
+      const pool = new THREE.InstancedMesh(
+        createProp(kind, level),
+        kind === 'bridge' ? this.landmarkMaterial : this.distantMaterial,
+        16,
+      )
+      pool.frustumCulled = false
+      pool.castShadow = kind === 'bridge'
+      pool.receiveShadow = kind === 'bridge'
+      pool.count = 0
+      this.distant.set(kind, pool)
+      this.root.add(pool)
+    }
     this.skyUniforms.uSkyTop.value.set(level.palette.skyTop)
     this.skyUniforms.uSkyBottom.value.set(level.palette.skyBottom)
     this.skyUniforms.uSunColor.value.set(level.palette.sun)
@@ -179,16 +225,98 @@ export class Environment {
     this.sunlight.intensity = level.id === 'skateboard' ? 2.65 : 3.2
   }
 
-  update(camera: THREE.Camera, focusX: number): void {
+  /** Called at the start of every run and attract loop with a fresh render-only seed. */
+  startRun(seed: number): void {
+    this.runSeed = seed
+  }
+
+  /**
+   * `focusX` is the camera's lateral focus in world units; `time` is simulation
+   * seconds, so anything driven by it freezes while the game is paused.
+   */
+  update(camera: THREE.Camera, focusX: number, time: number): void {
     this.sky.position.copy(camera.position)
     this.ridges[0].position.x = -focusX * 0.08
     this.ridges[1].position.x = -focusX * 0.18
+    this.placeDistant(focusX, time)
     this.sunlight.position.set(focusX - 48, 88, 34)
     this.lightTarget.position.set(focusX, 0, -48)
     this.lightTarget.updateMatrixWorld()
   }
 
+  // Layered low-poly peaks remain beyond the fog; the road dissolves into them.
+  private placeDistant(focusX: number, time: number): void {
+    const level = this.level
+    if (!level) return
+    for (const pool of this.distant.values()) pool.count = 0
+    const snow = level.id === 'snowboard'
+    for (let i = 0; i < 13; i++) {
+      const x = (i - 6) * 63 - focusX * 0.375
+      const peakHeight =
+        (snow ? 115 : level.id === 'car' ? 95 : 48) + Math.sin(i * 4.7) * 28
+      this.placeDistantProp(
+        'mountain',
+        x,
+        peakHeight * 0.19 - 4,
+        -335 - (i % 3) * 36,
+        70 + (i % 3) * 12,
+        peakHeight,
+        60,
+        i * 0.8,
+      )
+    }
+    // Clouds drift slowly from a per-run starting offset, wrapping across the sky.
+    const drift = (this.runSeed % 456) + time * 1.6
+    for (let i = 0; i < 6; i++) {
+      const x = ((((i * 76 + drift) % 456) + 456) % 456) - 228
+      this.placeDistantProp(
+        'cloud',
+        x,
+        74 + (i % 3) * 13,
+        -340,
+        2 + (i % 2),
+        2,
+        2,
+      )
+    }
+    if (level.id === 'skateboard')
+      this.placeDistantProp('bridge', 92, 14, -240, 2.2)
+    for (const pool of this.distant.values())
+      pool.instanceMatrix.needsUpdate = true
+  }
+
+  private placeDistantProp(
+    kind: DistantKind,
+    x: number,
+    y: number,
+    z: number,
+    sx = 1,
+    sy = sx,
+    sz = sx,
+    yaw = 0,
+  ): void {
+    const pool = this.distant.get(kind)
+    if (!pool || pool.count >= pool.instanceMatrix.count) return
+    this.transform.position.set(x, y, z)
+    this.transform.rotation.set(0, yaw, 0)
+    this.transform.scale.set(sx, sy, sz)
+    this.transform.updateMatrix()
+    pool.setMatrixAt(pool.count++, this.transform.matrix)
+  }
+
+  private disposeDistant(): void {
+    for (const pool of this.distant.values()) {
+      this.root.remove(pool)
+      pool.geometry.dispose()
+      pool.dispose()
+    }
+    this.distant.clear()
+  }
+
   dispose(): void {
+    this.disposeDistant()
+    this.distantMaterial.dispose()
+    this.landmarkMaterial.dispose()
     this.sky.geometry.dispose()
     this.sky.material.dispose()
     for (const ridge of this.ridges) {

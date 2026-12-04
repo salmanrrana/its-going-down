@@ -4,6 +4,10 @@ export interface RenderQuality {
   readonly shadowMapSize: 1024 | 2048
   readonly snowflakeCount: number
   readonly reducedSnowflakeCount: number
+  /** Live spray particles (snow, water, dirt) the renderer may keep at once. */
+  readonly sprayParticles: number
+  /** Most birds alive across all flocks at once. */
+  readonly maxBirds: number
 }
 
 /** Keeps the high-detail renderer inside a predictable mobile GPU budget. */
@@ -19,6 +23,8 @@ export function detectRenderQuality(): RenderQuality {
         shadowMapSize: 1024,
         snowflakeCount: 260,
         reducedSnowflakeCount: 70,
+        sprayParticles: 360,
+        maxBirds: 14,
       }
     : {
         maxPixelRatio: 1.5,
@@ -26,6 +32,8 @@ export function detectRenderQuality(): RenderQuality {
         shadowMapSize: 2048,
         snowflakeCount: 560,
         reducedSnowflakeCount: 100,
+        sprayParticles: 900,
+        maxBirds: 32,
       }
 }
 
