@@ -28,6 +28,7 @@ function setup() {
     steer: 0,
     turn: null,
     spent: false,
+    fallSeconds: null,
   }
   return { snapshot, points, scene, traffic, rider }
 }

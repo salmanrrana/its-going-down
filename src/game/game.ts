@@ -555,7 +555,7 @@ export class Game {
     previousPlayerY: number,
   ): void {
     const traffic = this.traffic
-    if (!traffic || this.invulnerable > 0) return
+    if (!traffic) return
     for (const rider of traffic.active) {
       if (rider.spent) continue
       const previous = this.previousState.traffic.find(
@@ -571,13 +571,13 @@ export class Game {
       const riderX = lerp(previous.x, rider.x, contact)
       if (Math.abs(contactX - riderX) > PLAYER_HALF_WIDTH + TRAFFIC_HALF_WIDTH)
         continue
-      traffic.spend(rider.id)
       if (lerp(previousPlayerY, this.playerY, contact) > JUMP_CLEARANCE) {
+        traffic.spend(rider.id)
         this.addScore(120)
         this.bumpCombo()
       } else {
-        this.crash()
-        return
+        traffic.knockDown(rider.id)
+        this.speed *= 0.7
       }
     }
   }

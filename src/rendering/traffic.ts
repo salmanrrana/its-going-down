@@ -212,10 +212,16 @@ export class TrafficVisuals {
       // Rows measure width along world X. Perpendicular clearance narrows with the bend.
       frame.rotation.y = yaw
       frame.scale.x = forwardZ
+      // Roll the entire rig onto its side, including hulls and wheeled vehicles.
+      const fall = clamp(
+        lerp(before.fallSeconds ?? 0, rider.fallSeconds ?? 0, alpha) / 0.32,
+        0,
+        1,
+      )
       visual.root.rotation.set(
         motion.pitch,
         motion.heading - signal * 0.23,
-        motion.roll,
+        lerp(motion.roll, ((rider.id % 2 ? 1 : -1) * Math.PI) / 2, fall),
         'YXZ',
       )
       // The last row moves by one segment as the course rebases. Fade out before its nearest position.
