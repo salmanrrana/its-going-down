@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { FIXED_STEP_SECONDS, MAX_CATCH_UP_STEPS } from '../core/fixed-step'
 import { clamp } from '../core/math'
 import type { GameSnapshot, GameView, SprayEffect } from './contracts'
 import { interpolateRenderState } from './render-state'
@@ -7,7 +8,9 @@ import { createProp, type ModelKind } from '../rendering/models'
 import { createRiderVisual, type RiderVisual } from '../rendering/rider'
 import { getChaseCameraPose, smoothCameraHeight } from '../rendering/camera'
 import {
+  courseHeightAt,
   sampleCourse,
+  surfaceOffset,
   WORLD_SCALE,
   VISIBLE_SEGMENTS,
   type CoursePoint,
@@ -18,6 +21,7 @@ import {
   pixelRatioForViewport,
 } from '../rendering/quality'
 import { SurfaceMaterial } from '../rendering/surface-material'
+import { SpraySystem } from '../rendering/spray'
 import { WeatherSystem } from '../rendering/weather'
 import { SEGMENT_LENGTH } from './track'
 export { PLAYER_HALF_WIDTH } from './constants'
@@ -28,14 +32,10 @@ const CROSS_SECTION = [
 const ROWS = VISIBLE_SEGMENTS + 20
 const TERRAIN_VERTICES = ROWS * (CROSS_SECTION.length - 1) * 6
 const PROP_CAPACITY = 180
-interface Particle {
-  x: number
-  y: number
-  z: number
-  vx: number
-  vy: number
-  life: number
-  size: number
+
+/** Keep rendered motion in step with the simulation's full catch-up window. */
+export function renderMotionDelta(elapsed: number): number {
+  return clamp(elapsed, 0, FIXED_STEP_SECONDS * MAX_CATCH_UP_STEPS)
 }
 
 /** High-detail browser renderer with bounded quality settings for mobile GPUs. */
@@ -68,16 +68,10 @@ export class Renderer implements GameView {
   private readonly cameraTarget = new THREE.Vector3()
   private readonly color = new THREE.Color()
   private readonly colorB = new THREE.Color()
-  private readonly spray = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1, 1),
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72 }),
-    150,
-  )
-  private readonly particles: Particle[] = []
+  private readonly spray = new SpraySystem(this.quality)
   private rider: RiderVisual | null = null
   private level: LevelDef | null = null
   private snapshot: GameSnapshot | null = null
-  private ground = 0
   private width = 0
   private height = 0
   private pixelRatio = 1
@@ -132,12 +126,9 @@ export class Renderer implements GameView {
     this.scene.add(
       this.environment.root,
       this.road,
-      this.spray,
+      this.spray.points,
       this.weather.points,
     )
-    this.spray.frustumCulled = false
-    this.spray.count = 0
-    this.spray.castShadow = true
     this.notice.className = 'graphics-notice'
     this.notice.hidden = true
     this.notice.setAttribute('role', 'alert')
@@ -183,7 +174,6 @@ export class Renderer implements GameView {
       this.scene.remove(this.rider.root)
       this.rider.dispose()
     }
-    this.particles.length = 0
     this.cameraReady = false
     this.level = level
     this.scene.background = new THREE.Color(level.palette.skyBottom)
@@ -191,9 +181,9 @@ export class Renderer implements GameView {
     this.environment.configure(level)
     this.surface.configure(level)
     this.weather.configure(level)
-    this.rider = createRiderVisual(level.id)
+    this.rider = createRiderVisual(level.id, level.physics.bob)
     this.scene.add(this.rider.root)
-    this.spray.material.color.set(level.palette.spray)
+    this.spray.configure(level)
     const kinds = new Set<ModelKind>([
       ...level.scenery,
       ...level.obstacles,
@@ -204,7 +194,6 @@ export class Renderer implements GameView {
       'chalet',
       'grandstand',
       'sail',
-      'wake',
     ])
     for (const kind of kinds) {
       const pool = new THREE.InstancedMesh(
@@ -243,7 +232,7 @@ export class Renderer implements GameView {
 
   private terrain(level: LevelDef, time: number): void {
     let offset = 0
-    let surfaceOffset = 0
+    let surfaceCoord = 0
     const snow = level.id === 'snowboard'
     const water = level.water
     for (let row = 0; row < ROWS; row++) {
@@ -288,34 +277,16 @@ export class Renderer implements GameView {
         for (let vertex = 0; vertex < 6; vertex++) {
           const point = vertex === 1 || vertex > 3 ? b : a
           const u = vertex === 0 || vertex === 1 || vertex === 4 ? left : right
-          const side = Math.abs(u)
-          const bank =
-            side > 1.07 ? (side - 1.07) * (snow ? 2.1 : water ? 0.9 : 0.18) : 0
-          const facets =
-            side > 1.07
-              ? Math.sin(point.index * 0.24 + u) *
-                Math.min(side - 1, 2) *
-                (snow ? 1.7 : 0.45)
-              : 0
-          const waveFace =
-            level.id === 'surf' && u < -1
-              ? Math.pow(Math.max(0, -u - 1), 1.3) * 3
-              : 0
-          const ripple = water
-            ? Math.sin(point.index * 0.35 + time * 2 + u * 2) *
-              0.14 *
-              Math.max(0, 1 - Math.abs(u))
-            : 0
           this.positions[offset] = point.x + u * width
           this.positions[offset + 1] =
-            point.y + bank + facets + ripple + waveFace
+            point.y + surfaceOffset(level, point.index, u, time)
           this.positions[offset + 2] = point.z
           this.color.toArray(this.colors, offset)
           offset += 3
-          this.surfaceCoords[surfaceOffset] = u * width
-          this.surfaceCoords[surfaceOffset + 1] =
+          this.surfaceCoords[surfaceCoord] = u * width
+          this.surfaceCoords[surfaceCoord + 1] =
             point.index * SEGMENT_LENGTH * WORLD_SCALE
-          surfaceOffset += 2
+          surfaceCoord += 2
         }
       }
     }
@@ -354,35 +325,11 @@ export class Renderer implements GameView {
   }
 
   handleEffect(effect: SprayEffect): void {
-    if (!this.snapshot || this.reducedMotion.matches) return
-    for (let i = 0; i < Math.min(effect.count, 12); i++) {
-      if (this.particles.length >= 150) break
-      this.particles.push({
-        x: effect.playerX * WORLD_SCALE + (Math.random() - 0.5) * 1.8,
-        y: (this.ground + effect.playerY) * WORLD_SCALE + 0.3,
-        z: this.snapshot.position * WORLD_SCALE,
-        vx:
-          (Math.random() - 0.5) * effect.force * 8 -
-          effect.lateralVelocity * 0.002,
-        vy: (2 + Math.random() * 4) * effect.force,
-        life: 0.3 + Math.random() * 0.45,
-        size: (0.08 + Math.random() * 0.15) * (effect.burst ? 2 : 1),
-      })
-    }
+    if (!this.reducedMotion.matches) this.spray.enqueue(effect)
   }
 
-  update(dt: number): void {
-    let write = 0
-    for (const p of this.particles) {
-      p.life -= dt
-      if (p.life <= 0) continue
-      p.x += p.vx * dt
-      p.y += p.vy * dt
-      p.vy -= dt * 13
-      this.particles[write++] = p
-    }
-    this.particles.length = write
-  }
+  /** The view animates on interpolated time in render; ticks only deliver events. */
+  update(_dt: number): void {}
 
   render(previous: GameSnapshot, current: GameSnapshot, alpha: number): void {
     if (this.contextLost || !this.width) return
@@ -391,15 +338,19 @@ export class Renderer implements GameView {
       current.track !== this.snapshot?.track ||
       current.position < (this.snapshot?.position ?? 0)
     if (resetCamera) {
-      this.particles.length = 0
+      this.spray.reset()
+      this.rider?.reset()
       // Render-only randomness: each run gets a different sky without touching the simulation.
       this.environment.startRun((Math.random() * 0x1_0000_0000) >>> 0)
     }
     this.snapshot = current
     const s = interpolateRenderState(previous, current, alpha)
+    const elapsed =
+      this.cameraReady && !resetCamera ? s.time - this.cameraTime : 0
+    const delta = renderMotionDelta(elapsed)
     const level = current.level
     const snow = level.id === 'snowboard'
-    this.ground = sampleCourse(current.track, s.position, this.points)
+    const ground = sampleCourse(current.track, s.position, this.points)
     this.terrain(level, s.time)
     this.pools.forEach((pool) => {
       pool.count = 0
@@ -460,14 +411,6 @@ export class Renderer implements GameView {
         if (level.id === 'rollerblade' || level.id === 'surf')
           this.place('sail', p.x + width * 3.5, p.y, p.z, 1.1)
       }
-      if (level.water && p.z > 0 && p.z < 7)
-        this.place(
-          'wake',
-          s.playerX * WORLD_SCALE,
-          p.y + 0.2,
-          p.z,
-          1 + p.z * 0.1,
-        )
       if (seg.ramp)
         this.place(
           'ramp',
@@ -486,32 +429,39 @@ export class Renderer implements GameView {
       if (p.index === current.track.segments.length - 12)
         this.place('gate', p.x, p.y, p.z, width * 1.04, 1, 1)
     }
+    let heading = 0
     if (this.rider) {
-      const bob = Math.sin(s.time * 5) * level.physics.bob * 0.15
-      this.rider.update(s)
+      // Sample across the equipment's footprint, keeping pitch continuous between rows.
+      const span = SEGMENT_LENGTH * 1.35
+      const slope = Math.atan2(
+        courseHeightAt(current.track, s.position + span) -
+          courseHeightAt(current.track, s.position - span),
+        span * 2,
+      )
+      const motion = this.rider.update(s, delta, slope)
+      heading = motion.heading
       this.rider.root.position.set(
         s.playerX * WORLD_SCALE,
-        s.playerY * WORLD_SCALE + bob,
+        s.playerY * WORLD_SCALE + motion.lift,
         0,
       )
-      this.rider.root.rotation.set(
-        -s.landingImpact * 0.15,
-        -s.steer * 0.3 + s.spin,
-        -s.lean * 0.65,
-      )
+      this.rider.root.rotation.set(motion.pitch, heading, motion.roll, 'YXZ')
       this.rider.root.visible = !(s.hurt > 0 && Math.floor(s.time * 12) % 2)
     }
-    this.spray.count = 0
-    for (const p of this.particles) {
-      this.transform.position.set(
-        p.x,
-        p.y - this.ground * WORLD_SCALE,
-        s.position * WORLD_SCALE - p.z,
+    if (this.reducedMotion.matches) {
+      this.spray.reset()
+    } else {
+      this.spray.render(
+        s,
+        current.track,
+        ground,
+        heading,
+        delta,
+        this.height *
+          this.pixelRatio *
+          this.camera.projectionMatrix.elements[5] *
+          0.5,
       )
-      this.transform.rotation.set(p.life * 2, p.life * 3, 0)
-      this.transform.scale.setScalar(p.size * Math.min(1, p.life * 5))
-      this.transform.updateMatrix()
-      this.spray.setMatrixAt(this.spray.count++, this.transform.matrix)
     }
     const portrait = this.camera.aspect < 1
     if (this.canvas.dataset.mode === 'menu') {
@@ -530,7 +480,7 @@ export class Renderer implements GameView {
       playerY: s.playerY * WORLD_SCALE,
       points: this.points,
     })
-    const cameraDelta = clamp(s.time - this.cameraTime, 0, 0.1)
+    const cameraDelta = clamp(elapsed, 0, 0.1)
     if (!this.cameraReady || resetCamera) {
       this.camera.position.set(
         cameraPose.position.x,
@@ -579,7 +529,6 @@ export class Renderer implements GameView {
     this.pools.forEach((pool) => {
       pool.instanceMatrix.needsUpdate = true
     })
-    this.spray.instanceMatrix.needsUpdate = true
     this.gpu.render(this.scene, this.camera)
   }
 
@@ -600,8 +549,6 @@ export class Renderer implements GameView {
     this.material.dispose()
     this.environment.dispose()
     this.weather.dispose()
-    this.spray.geometry.dispose()
-    this.spray.material.dispose()
     this.spray.dispose()
     this.gpu.dispose()
   }

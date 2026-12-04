@@ -1,5 +1,6 @@
-import { lerp } from '../core/math'
+import { clamp, lerp } from '../core/math'
 import { SEGMENT_LENGTH, type Track } from '../game/track'
+import type { LevelDef } from '../game/types'
 
 export const WORLD_SCALE = 0.008
 export const VISIBLE_SEGMENTS = 170
@@ -43,4 +44,45 @@ export function sampleCourse(
     }
   }
   return ground
+}
+
+/** Sample the road height between track rows, in simulation units. */
+export function courseHeightAt(track: Track, position: number): number {
+  const row = clamp(position / SEGMENT_LENGTH, 0, track.segments.length - 1)
+  const index = Math.floor(row)
+  const next = track.segments[index + 1] ?? track.segments[index]
+  return lerp(track.segments[index].y, next.y, row - index)
+}
+
+/** Add the rendered bank and water shape above the longitudinal course height. */
+export function surfaceOffset(
+  level: LevelDef,
+  row: number,
+  cross: number,
+  time: number,
+): number {
+  const snow = level.id === 'snowboard'
+  const side = Math.abs(cross)
+  const bank = Math.max(0, side - 1.07)
+  const facets =
+    bank > 0
+      ? Math.sin(row * 0.24 + cross) * Math.min(bank, 2) * (snow ? 1.7 : 0.45)
+      : 0
+  const face =
+    level.id === 'surf' && cross < -1 ? Math.pow(-cross - 1, 1.3) * 3 : 0
+  const ripple =
+    level.water && side < 1
+      ? Math.sin(row * 0.35 + time * 2 + cross * 2) * 0.14 * (1 - side)
+      : 0
+  return bank * (snow ? 2.1 : level.water ? 0.9 : 0.18) + facets + ripple + face
+}
+
+/** Turn the rig toward its travel direction, with steer leading a change in direction. */
+export function travelHeading(
+  speed: number,
+  lateralVelocity: number,
+  steer: number,
+): number {
+  const course = Math.atan2(lateralVelocity, Math.max(speed, 1500))
+  return -clamp(course * 0.73 + steer * 0.18, -0.7, 0.7)
 }

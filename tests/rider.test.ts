@@ -117,7 +117,9 @@ describe('articulated sport riders', () => {
     expect(torso.rotation.y).toBeGreaterThan(1)
     const planted = boot.getWorldPosition(new THREE.Vector3())
     const standingKneeY = knee.position.y
-    rider.update({ ...neutral, landingImpact: 1 })
+    for (let frame = 0; frame < 6; frame++) {
+      rider.update({ ...neutral, landingImpact: 1 - (frame * 3.5) / 60 })
+    }
     rider.root.updateMatrixWorld(true)
     expect(
       boot.getWorldPosition(new THREE.Vector3()).distanceTo(planted),

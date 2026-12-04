@@ -1,14 +1,135 @@
 import * as THREE from 'three'
-import { clamp } from '../core/math'
+import { clamp, damp, lerp } from '../core/math'
 import type { RenderState } from '../game/render-state'
 import type { LevelId } from '../game/types'
+import { travelHeading } from './course'
 import { createRider } from './models'
 
-export interface RiderVisual {
+interface RiderRig {
   readonly root: THREE.Group
-  /** Pose local joints. The renderer owns root position, heading, lean and visibility. */
-  update(state: RenderState): void
+  pose(state: RenderState, motion: RiderMotion): void
   dispose(): void
+}
+
+export interface RiderVisual extends Pick<RiderRig, 'root' | 'dispose'> {
+  /** Pose the local joints and return the motion used to place the root. */
+  update(state: RenderState, delta?: number, slope?: number): RiderMotion
+  reset(): void
+}
+
+/** Smooth the rendered rig between fixed ticks without feeding back into gameplay. */
+export class RiderMotion {
+  heading = 0
+  pitch = 0
+  roll = 0
+  air = 0
+  compression = 0
+  stride = 0
+  slopeLoad = 0
+  lift = 0
+  private spin = 0
+  private speed = 0
+  private lateral = 0
+  private grade = 0
+  private compressionSpeed = 0
+  private ready = false
+
+  constructor(
+    private readonly id: LevelId,
+    private readonly bob = 0,
+  ) {}
+
+  reset(): void {
+    this.ready = false
+  }
+
+  /** Apply a stable, slightly underdamped spring to the interpolated landing load. */
+  private absorbLanding(impact: number, delta: number): void {
+    const damping = 17
+    const frequency = 25
+    const decay = Math.exp(-damping * delta)
+    const cosine = Math.cos(frequency * delta)
+    const sine = Math.sin(frequency * delta)
+    const offset = this.compression - impact
+    const wave = (this.compressionSpeed + damping * offset) / frequency
+    const next = (offset * cosine + wave * sine) * decay
+    this.compressionSpeed =
+      (-offset * sine + wave * cosine) * frequency * decay - damping * next
+    this.compression = impact + next
+  }
+
+  update(s: RenderState, delta: number, slope: number): void {
+    const groundPitch = clamp(slope, -0.65, 0.65)
+    const heading = travelHeading(s.speed, s.lateralVelocity, s.steer)
+    const strideRate = 3 + clamp(s.speed01, 0, 1.1) * 5
+    if (!this.ready) {
+      this.ready = true
+      this.speed = s.speed
+      this.lateral = s.lateralVelocity
+      this.grade = groundPitch
+      this.heading = heading
+      this.pitch = groundPitch
+      this.roll = 0
+      this.air = Number(s.airborne)
+      this.spin = s.spin
+      this.compression = 0
+      this.compressionSpeed = 0
+      this.stride = (s.time * strideRate) % (2 * Math.PI)
+    }
+
+    this.air = damp(this.air, Number(s.airborne), 15, delta)
+    this.spin = damp(this.spin, s.spin, s.airborne ? 26 : 10, delta)
+    this.speed = damp(this.speed, s.speed, 10, delta)
+    this.lateral = damp(this.lateral, s.lateralVelocity, 9, delta)
+    this.grade = damp(this.grade, groundPitch, 12, delta)
+    this.slopeLoad = clamp((groundPitch - this.grade) * 1.3, -0.09, 0.15)
+    this.absorbLanding(clamp(s.landingImpact, 0, 1), delta)
+    this.stride = (this.stride + strideRate * delta) % (2 * Math.PI)
+
+    const wheeled = this.id === 'car' || this.id === 'gokart'
+    const boat = this.id === 'boat'
+    const surf = this.id === 'surf'
+    const water = boat || surf
+    const contact = 1 - this.air
+    const swell = s.time * (boat ? 4.2 : 3.9)
+    const planing = boat ? 0.105 * clamp(s.speed01, 0, 1.08) : 0
+    const waterPitch = water ? planing + Math.sin(swell) * this.bob * 0.13 : 0
+    const weightShift = wheeled
+      ? clamp((s.speed - this.speed) * 0.000055, -0.1, 0.07)
+      : 0
+    const dive = (boat ? 0.22 : wheeled ? 0.12 : 0.045) * this.compression
+    const airPitch = clamp(s.verticalVelocity * 0.000087, -0.29, 0.29)
+    this.pitch = damp(
+      this.pitch,
+      lerp(groundPitch + waterPitch + weightShift - dive, airPitch, this.air),
+      19,
+      delta,
+    )
+    this.heading = damp(this.heading, heading + this.spin, 16, delta)
+    const sideLoad = clamp(
+      (s.lateralVelocity - this.lateral) * 0.00006,
+      -0.07,
+      0.07,
+    )
+    const lean = wheeled
+      ? s.lean * 0.2 + sideLoad
+      : -s.lean * (boat ? 0.43 : 0.52) - sideLoad * 0.35
+    this.roll = damp(
+      this.roll,
+      lean * (1 - this.air * 0.45) +
+        (water ? Math.sin(swell + 1) * 0.045 * contact : 0),
+      13,
+      delta,
+    )
+
+    // Bias the leaned rig away from the contact plane and keep the body response small.
+    const edge = Math.abs(Math.sin(this.roll)) * (wheeled ? 1.32 : 0.48)
+    const bob = water
+      ? Math.sin(swell - 0.65) * this.bob * (boat ? 0.28 : 0.16)
+      : 0
+    const suspension = (boat ? 0.19 : wheeled ? 0.13 : 0) * this.compression
+    this.lift = (edge + bob + planing - suspension) * contact
+  }
 }
 
 type Point = readonly [number, number, number]
@@ -25,8 +146,6 @@ class Rig {
   private readonly cylinder = this.own(new THREE.CylinderGeometry(1, 1, 1, 10))
   private readonly up = new THREE.Vector3(0, 1, 0)
   private readonly direction = new THREE.Vector3()
-  private readonly start = new THREE.Vector3()
-  private readonly end = new THREE.Vector3()
 
   constructor(id: LevelId) {
     this.root.name = `${id}-rider`
@@ -95,12 +214,15 @@ class Rig {
   }
 
   /** Link endpoints directly, keeping bindings planted as knees and hips compress. */
-  connect(mesh: THREE.Mesh, from: Point, to: Point, radius: number): void {
-    this.start.set(...from)
-    this.end.set(...to)
-    this.direction.subVectors(this.end, this.start)
+  connect(
+    mesh: THREE.Mesh,
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    radius: number,
+  ): void {
+    this.direction.subVectors(to, from)
     const length = this.direction.length()
-    mesh.position.copy(this.start).addScaledVector(this.direction, 0.5)
+    mesh.position.copy(from).addScaledVector(this.direction, 0.5)
     mesh.scale.set(radius, Math.max(length, 0.001), radius)
     mesh.quaternion.setFromUnitVectors(this.up, this.direction.normalize())
   }
@@ -134,7 +256,8 @@ function boardGeometry(width: number, length: number): THREE.BufferGeometry {
   return geometry
 }
 
-function createAthlete(id: LevelId): RiderVisual {
+/** Build an articulated athlete whose feet stay bound to its equipment. */
+function createAthlete(id: LevelId): RiderRig {
   const rig = new Rig(id)
   const snowboard = id === 'snowboard'
   const surf = id === 'surf'
@@ -327,69 +450,87 @@ function createAthlete(id: LevelId): RiderVisual {
   })
   const yaw = sideways ? Math.PI / 2 - 0.18 : 0
   torso.rotation.y = yaw
+  torso.rotation.order = 'ZXY'
   // Bind boots perpendicular to the deck, with a small outward duck angle.
   for (const leg of legs)
     leg.boot.rotation.y = sideways ? Math.PI / 2 + leg.side * 0.16 : 0
 
-  const update = (s: RenderState): void => {
-    const landing = clamp(s.landingImpact, 0, 1)
+  const foot = new THREE.Vector3()
+  const ankle = new THREE.Vector3()
+  const hip = new THREE.Vector3()
+  const knee = new THREE.Vector3()
+  const shoulder = new THREE.Vector3()
+  const elbow = new THREE.Vector3()
+  const hand = new THREE.Vector3()
+
+  const pose = (s: RenderState, motion: RiderMotion): void => {
+    const landing = motion.compression
     const carve = clamp(s.carve, -1, 1)
-    const tuck = s.airborne ? 0.26 : 0
-    const crouch = landing * 0.5 + tuck + Math.abs(carve) * 0.11
+    const tuck = motion.air * 0.26
+    const crouch =
+      landing * 0.55 + tuck + Math.abs(carve) * 0.11 + motion.slopeLoad
     const pelvisY = (surf ? 1.75 : 1.95) - crouch
     const chestY = pelvisY + 0.57
-    const leanX = carve * 0.14
+    const leanX = carve * 0.21
     torso.position.set(leanX, chestY, -0.08)
-    torso.rotation.z = -carve * 0.09
+    torso.rotation.z = -carve * 0.16
     torso.rotation.x = -0.12 - landing * 0.12
     head.position.set(leanX - 0.04, chestY + 1.04, -0.15)
     // Head has its own heading: the athlete looks over the leading shoulder downhill.
     head.rotation.set(-landing * 0.06, -s.steer * 0.16, -carve * 0.08)
     for (const leg of legs) {
       const side = leg.side
-      const stride =
-        blades && !s.airborne
-          ? Math.max(
-              0,
-              Math.sin(s.time * (3 + s.speed01 * 5) + (side > 0 ? Math.PI : 0)),
-            ) * s.speed01
-          : 0
-      const foot: Point = sideways
-        ? [0, surf ? 0.19 : 0.24, side * (surf ? 0.9 : 0.72)]
-        : [
-            side * (0.38 + stride * 0.38),
-            0.36 + stride * 0.11,
-            side * 0.3 + stride * 0.35,
-          ]
-      leg.boot.position.set(...foot)
-      const ankle: Point = [foot[0], foot[1] + (surf ? 0.11 : 0.36), foot[2]]
-      const hip: Point = sideways
-        ? [leanX, pelvisY, side * 0.35]
-        : [side * 0.32 + leanX, pelvisY, 0.08]
-      const knee: Point = sideways
-        ? [-0.45 - crouch * 0.5 + leanX * 0.4, pelvisY * 0.56, side * 0.63]
-        : [side * (0.4 + stride * 0.14), pelvisY * 0.58, -0.42 - crouch * 0.3]
+      const stride = blades
+        ? Math.max(0, Math.sin(motion.stride + (side > 0 ? Math.PI : 0))) *
+          s.speed01 *
+          (1 - motion.air)
+        : 0
+      if (sideways) {
+        foot.set(0, surf ? 0.19 : 0.24, side * (surf ? 0.9 : 0.72))
+        hip.set(leanX, pelvisY, side * 0.35)
+        knee.set(
+          -0.45 - crouch * 0.5 + leanX * 0.4,
+          pelvisY * 0.56,
+          side * 0.63,
+        )
+        elbow.set(
+          leanX - 0.2 - carve * side * 0.08,
+          chestY - 0.05 + tuck - carve * side * 0.13,
+          -side * 1.03,
+        )
+        hand.set(
+          -0.52 - carve * 0.18,
+          chestY - 0.38 + tuck - carve * side * 0.22,
+          -side * (1.28 + tuck),
+        )
+      } else {
+        foot.set(
+          side * (0.38 + stride * 0.38),
+          0.36 + stride * 0.11,
+          side * 0.3 + stride * 0.35,
+        )
+        hip.set(side * 0.32 + leanX, pelvisY, 0.08)
+        knee.set(
+          side * (0.4 + stride * 0.14),
+          pelvisY * 0.58,
+          -0.42 - crouch * 0.3,
+        )
+        elbow.set(side * 0.88, chestY - 0.15, 0.12 + stride * side * 0.35)
+        hand.set(side * 0.85, chestY - 0.42, -0.38 + stride * side * 0.3)
+      }
+      leg.boot.position.copy(foot)
+      ankle.set(foot.x, foot.y + (surf ? 0.11 : 0.36), foot.z)
       rig.connect(leg.thigh, hip, knee, 0.26)
       rig.connect(leg.shin, knee, ankle, 0.225)
-      leg.knee.position.set(...knee)
-      const shoulder: Point = [
+      leg.knee.position.copy(knee)
+      shoulder.set(
         leanX + Math.cos(yaw) * side * 0.57,
         chestY + 0.35,
         -0.08 - Math.sin(yaw) * side * 0.57,
-      ]
-      const elbow: Point = sideways
-        ? [
-            leanX - 0.2 - carve * side * 0.08,
-            chestY - 0.05 + tuck,
-            -side * 1.03,
-          ]
-        : [side * 0.88, chestY - 0.15, 0.12 + stride * side * 0.35]
-      const hand: Point = sideways
-        ? [-0.52 - carve * 0.15, chestY - 0.38 + tuck, -side * (1.28 + tuck)]
-        : [side * 0.85, chestY - 0.42, -0.38 + stride * side * 0.3]
+      )
       rig.connect(leg.upperArm, shoulder, elbow, 0.215)
       rig.connect(leg.forearm, elbow, hand, 0.18)
-      leg.glove.position.set(...hand)
+      leg.glove.position.copy(hand)
     }
   }
   const root = new THREE.Group()
@@ -397,10 +538,11 @@ function createAthlete(id: LevelId): RiderVisual {
   // Keep the complete pose above the wheel contact plane; the renderer positions this outer root.
   rig.root.position.y = id === 'skateboard' ? 0.4 : 0
   root.add(rig.root)
-  return { root, update, dispose: () => rig.dispose() }
+  return { root, pose, dispose: () => rig.dispose() }
 }
 
-function createVehicle(id: LevelId): RiderVisual {
+/** Build a vehicle with an independent steering wheel on the sprung chassis. */
+function createVehicle(id: LevelId): RiderRig {
   const rig = new Rig(id)
   const geometry = rig.own(createRider(id))
   const material = new THREE.MeshStandardMaterial({
@@ -424,7 +566,7 @@ function createVehicle(id: LevelId): RiderVisual {
   rig.root.add(wheel)
   return {
     root: rig.root,
-    update: (state) => {
+    pose: (state) => {
       wheel.rotation.z = -state.steer * 0.5
     },
     dispose: () => {
@@ -434,8 +576,21 @@ function createVehicle(id: LevelId): RiderVisual {
   }
 }
 
-export function createRiderVisual(id: LevelId): RiderVisual {
-  return id === 'car' || id === 'gokart' || id === 'boat'
-    ? createVehicle(id)
-    : createAthlete(id)
+/** Keep movement state local to the rider so it can be reset with the course. */
+export function createRiderVisual(id: LevelId, bob?: number): RiderVisual {
+  const rig =
+    id === 'car' || id === 'gokart' || id === 'boat'
+      ? createVehicle(id)
+      : createAthlete(id)
+  const motion = new RiderMotion(id, bob)
+  return {
+    root: rig.root,
+    dispose: rig.dispose,
+    update: (state, delta = 1 / 60, slope = 0) => {
+      motion.update(state, delta, slope)
+      rig.pose(state, motion)
+      return motion
+    },
+    reset: () => motion.reset(),
+  }
 }

@@ -21,6 +21,7 @@ export type RenderState = Pick<
   | 'airborne'
 >
 
+/** Sample the visible pose one fixed tick behind the current simulation. */
 export function interpolateRenderState(
   previous: GameSnapshot,
   current: GameSnapshot,
@@ -34,7 +35,11 @@ export function interpolateRenderState(
     speed: lerp(previous.speed, current.speed, t),
     speed01: lerp(previous.speed01, current.speed01, t),
     lateralVelocity: lerp(previous.lateralVelocity, current.lateralVelocity, t),
-    verticalVelocity: lerp(previous.verticalVelocity, current.verticalVelocity, t),
+    verticalVelocity: lerp(
+      previous.verticalVelocity,
+      current.verticalVelocity,
+      t,
+    ),
     steer: lerp(previous.steer, current.steer, t),
     carve: lerp(previous.carve, current.carve, t),
     landingImpact: lerp(previous.landingImpact, current.landingImpact, t),
@@ -43,6 +48,6 @@ export function interpolateRenderState(
     time: lerp(previous.time, current.time, t),
     hurt: lerp(previous.hurt, current.hurt, t),
     shake: lerp(previous.shake, current.shake, t),
-    airborne: current.airborne,
+    airborne: t < 1 ? previous.airborne : current.airborne,
   }
 }

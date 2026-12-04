@@ -15,12 +15,24 @@ import type {
   HudState,
   InputFrame,
   RunStats,
+  SprayEffect,
 } from './contracts'
 import { applySurfaceBounds } from './rules'
-import { generateTrack, SEGMENT_LENGTH, type Segment, type Track } from './track'
+import {
+  generateTrack,
+  SEGMENT_LENGTH,
+  type Segment,
+  type Track,
+} from './track'
 import type { DifficultyDef, LevelDef } from './types'
 
-export type { GamePhase, GameSnapshot, HudState, InputFrame, RunStats } from './contracts'
+export type {
+  GamePhase,
+  GameSnapshot,
+  HudState,
+  InputFrame,
+  RunStats,
+} from './contracts'
 
 export interface GameOptions {
   /** Silent, unscored, auto-steering menu backdrop that loops forever. */
@@ -122,12 +134,20 @@ export class Game {
     if (this.phase !== 'paused') return []
     this.phase = this.countdown > 0 ? 'countdown' : 'running'
     this.syncSnapshot()
-    this.events.push({ type: 'music', action: 'start', key: this.level.musicKey })
+    this.events.push({
+      type: 'music',
+      action: 'start',
+      key: this.level.musicKey,
+    })
     return this.takeEvents()
   }
 
   update(dt: number, input: InputFrame = NO_INPUT): GameEvent[] {
-    if (this.phase === 'paused' || this.phase === 'finished' || this.phase === 'failed') {
+    if (
+      this.phase === 'paused' ||
+      this.phase === 'finished' ||
+      this.phase === 'failed'
+    ) {
       return []
     }
 
@@ -152,7 +172,11 @@ export class Game {
     const previousPlayerY = this.playerY
     const speedSeg = this.segmentAt(previousPosition)
     const nextSpeedSeg = this.segmentAt(previousPosition + SEGMENT_LENGTH)
-    const grade = clamp((nextSpeedSeg.y - speedSeg.y) / SEGMENT_LENGTH, -0.8, 0.8)
+    const grade = clamp(
+      (nextSpeedSeg.y - speedSeg.y) / SEGMENT_LENGTH,
+      -0.8,
+      0.8,
+    )
     const hillScale = clamp(1 - grade * phys.hillSpeed, 0.92, 1.08)
     const recovery01 = clamp(this.crashRecovery / CRASH_RECOVERY_SECONDS, 0, 1)
     const wasOffSurface = Math.abs(this.playerX) > speedSeg.width
@@ -161,7 +185,8 @@ export class Game {
       const throttle = lerp(1, 0.42, recovery01)
       const surfaceScale = wasOffSurface && !unlosable ? 0.62 : 1
       const hillTarget = this.topSpeed * throttle * hillScale * surfaceScale
-      const target = recovery01 > 0 ? Math.max(this.speed, hillTarget) : hillTarget
+      const target =
+        recovery01 > 0 ? Math.max(this.speed, hillTarget) : hillTarget
       const rate = this.speed < target ? phys.accel : phys.offSurfaceDrag
       this.speed = moveTowards(this.speed, target, rate * dt)
     }
@@ -184,7 +209,12 @@ export class Game {
       if (assist !== 0) {
         steer = unlosable
           ? clamp(steer * 0.25 + assist * 0.9, -1, 1)
-          : clamp(steer + assist * this.difficulty.assist * (1 - Math.abs(steer) * 0.65), -1, 1)
+          : clamp(
+              steer +
+                assist * this.difficulty.assist * (1 - Math.abs(steer) * 0.65),
+              -1,
+              1,
+            )
       }
     }
     this.steer = steer
@@ -200,9 +230,12 @@ export class Game {
       surfaceAuthority = phys.offSurfaceSteer
       lateralGrip = phys.offSurfaceGrip
     }
-    const steeringAccel = steer * phys.steerRate * speedAuthority * surfaceAuthority * 1000
+    const steeringAccel =
+      steer * phys.steerRate * speedAuthority * surfaceAuthority * 1000
     const counterSteering =
-      steeringAccel !== 0 && this.lateralV !== 0 && Math.sign(steeringAccel) !== Math.sign(this.lateralV)
+      steeringAccel !== 0 &&
+      this.lateralV !== 0 &&
+      Math.sign(steeringAccel) !== Math.sign(this.lateralV)
     if (counterSteering) {
       const brakingAccel = steeringAccel * phys.counterSteer
       const timeToNeutral = Math.abs(this.lateralV / brakingAccel)
@@ -215,13 +248,24 @@ export class Game {
       this.lateralV += steeringAccel * dt
     }
     this.lateralV -=
-      seg.curve * speed01 * speed01 * phys.centrifugal * (airborne ? 24 : 90) * (recovery01 > 0 ? 0 : 1) * dt
+      seg.curve *
+      speed01 *
+      speed01 *
+      phys.centrifugal *
+      (airborne ? 24 : 90) *
+      (recovery01 > 0 ? 0 : 1) *
+      dt
     this.lateralV = damp(this.lateralV, 0, lateralGrip, dt)
     this.playerX += this.lateralV * dt
 
     // playerX is the offset from the road centre, so the shared helper can
     // enforce Easy's soft wall and the outer boundary for other difficulties.
-    const bounds = applySurfaceBounds(this.playerX, this.lateralV, seg.width, unlosable)
+    const bounds = applySurfaceBounds(
+      this.playerX,
+      this.lateralV,
+      seg.width,
+      unlosable,
+    )
     this.playerX = bounds.playerX
     this.lateralV = bounds.lateralV
     const relX = this.playerX
@@ -229,9 +273,15 @@ export class Game {
     if (bounds.offSurface && !unlosable) {
       this.speed = moveTowards(this.speed, 0, phys.offSurfaceDrag * 0.55 * dt)
       this.shake = Math.max(this.shake, 3.5 * speed01)
-      this.emitSpray(6, this.level.palette.spray, 0.5)
+      this.emitSpray('verge', 6, 0.5)
     }
-    if (running && !attract && this.difficulty.jumpEnabled && input.jump && !airborne) {
+    if (
+      running &&
+      !attract &&
+      this.difficulty.jumpEnabled &&
+      input.jump &&
+      !airborne
+    ) {
       this.playerVY = phys.jumpImpulse
       this.spinRate = this.lateralV * 0.00035
       this.emitSound('jump')
@@ -262,7 +312,11 @@ export class Game {
         const landingVelocity = Math.abs(this.playerVY)
         this.playerY = 0
         this.playerVY = 0
-        this.landingImpact = clamp(landingVelocity / (phys.jumpImpulse * 1.25), 0, 1)
+        this.landingImpact = clamp(
+          landingVelocity / (phys.jumpImpulse * 1.25),
+          0,
+          1,
+        )
         this.spin = 0
         this.spinRate = 0
         if (this.airTime > 0.25) {
@@ -270,7 +324,7 @@ export class Game {
           this.addScore(Math.round(this.airTime * 160 * (1 + this.combo * 0.1)))
           this.bumpCombo()
           this.emitSound('land')
-          this.emitSpray(18, this.level.palette.spray, 1.4)
+          this.emitSpray('landing', 18, 1.4)
           this.shake = Math.max(this.shake, 5)
         }
         this.airTime = 0
@@ -282,11 +336,14 @@ export class Game {
     this.spin += this.spinRate * dt * 60 * 0.02
     if (this.playerY <= 0) this.spin = damp(this.spin, 0, 12, dt)
 
-    const carveTarget = !airborne && !bounds.offSurface
-      ? clamp(steer * 0.72 + (this.lateralV / 3200) * 0.28, -1, 1) * clamp(speed01, 0, 1)
-      : 0
+    const carveTarget =
+      !airborne && !bounds.offSurface
+        ? clamp(steer * 0.72 + (this.lateralV / 3200) * 0.28, -1, 1) *
+          clamp(speed01, 0, 1)
+        : 0
     this.carve = damp(this.carve, carveTarget, airborne ? 5 : 13, dt)
-    const leanTarget = clamp(this.carve + this.lateralV / 7000, -1, 1) * phys.lean
+    const leanTarget =
+      clamp(this.carve + this.lateralV / 7000, -1, 1) * phys.lean
     this.lean = damp(this.lean, leanTarget, 11, dt)
     this.landingImpact = Math.max(0, this.landingImpact - dt * 3.5)
     this.hurt = Math.max(0, this.hurt - dt * 2.2)
@@ -304,7 +361,7 @@ export class Game {
       Math.abs(this.lateralV) > 900 &&
       Math.floor(this.time * 18) !== Math.floor((this.time - dt) * 18)
     ) {
-      this.emitSpray(2, this.level.palette.spray, 0.6)
+      this.emitSpray('carve', 2, 0.6)
     }
 
     if (running && !attract) {
@@ -322,7 +379,8 @@ export class Game {
       this.score += this.speed * dt * 0.012 * this.difficulty.scoreScale
     }
 
-    if (!attract) this.events.push({ type: 'audio-speed', speed01, active: running })
+    if (!attract)
+      this.events.push({ type: 'audio-speed', speed01, active: running })
 
     let wrapped = false
     if (this.position >= this.track.totalLength - SEGMENT_LENGTH * 4) {
@@ -338,7 +396,8 @@ export class Game {
 
     if (!attract) {
       this.pushHud()
-      if (!this.isActive()) this.events.push({ type: 'run-ended', stats: this.stats })
+      if (!this.isActive())
+        this.events.push({ type: 'run-ended', stats: this.stats })
     }
     this.currentState = this.captureSnapshot()
     if (wrapped || !this.isActive()) this.previousState = this.currentState
@@ -395,7 +454,10 @@ export class Game {
 
       for (const coin of seg.coins) {
         if (coin.spent) continue
-        if (Math.abs(coin.x - contactX) < COIN_PICKUP_RADIUS && contactY < 700) {
+        if (
+          Math.abs(coin.x - contactX) < COIN_PICKUP_RADIUS &&
+          contactY < 700
+        ) {
           coin.spent = true
           this.coins++
           this.addScore(50 * (1 + this.combo * 0.15))
@@ -437,7 +499,7 @@ export class Game {
     this.playerVY = 0
     this.playerY = 0
     this.emitSound('crash')
-    this.emitSpray(26, '#ffffff', 2, true)
+    this.emitSpray('crash', 26, 2)
 
     if (this.maxLives > 0) {
       this.lives--
@@ -458,18 +520,26 @@ export class Game {
     if (!this.options.attract) this.events.push({ type: 'sound', sound })
   }
 
-  private emitSpray(count: number, color: string, force: number, burst = false): void {
+  /** Capture contact at its simulation tick for the interpolated renderer. */
+  private emitSpray(
+    kind: SprayEffect['kind'],
+    count: number,
+    force: number,
+  ): void {
     this.events.push({
       type: 'view-effect',
       effect: {
         type: 'spray',
+        kind,
         count,
-        color,
         force,
-        burst,
+        time: this.time,
+        position: this.position,
         playerX: this.playerX,
         playerY: this.playerY,
+        speed: this.speed,
         lateralVelocity: this.lateralV,
+        steer: this.steer,
       },
     })
   }
@@ -497,7 +567,10 @@ export class Game {
       speedKph: Math.round((this.speed / 1000) * 13),
       progress01: this.progress01,
       timeSeconds: this.time,
-      countdown: this.phase === 'countdown' ? Math.max(0, Math.ceil(this.countdown)) : null,
+      countdown:
+        this.phase === 'countdown'
+          ? Math.max(0, Math.ceil(this.countdown))
+          : null,
       airborne: this.playerY > 0.5,
       combo: this.combo,
     }

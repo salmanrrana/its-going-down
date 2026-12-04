@@ -2,7 +2,8 @@ import type { SteeringSource } from '../../core/steering'
 import type { Track } from '../track'
 import type { LevelDef } from '../types'
 
-export type GamePhase = 'countdown' | 'running' | 'paused' | 'finished' | 'failed'
+export type GamePhase =
+  'countdown' | 'running' | 'paused' | 'finished' | 'failed'
 
 export interface InputFrame {
   /** Normalized steering request. Game clamps external producers to -1..1. */
@@ -69,31 +70,31 @@ export interface GameSnapshot {
 }
 
 export type GameSound =
-  | 'start'
-  | 'jump'
-  | 'land'
-  | 'crash'
-  | 'coin'
-  | 'ramp'
-  | 'finish'
-  | 'fail'
+  'start' | 'jump' | 'land' | 'crash' | 'coin' | 'ramp' | 'finish' | 'fail'
 
 export interface SprayEffect {
   readonly type: 'spray'
+  readonly kind: 'landing' | 'crash' | 'verge' | 'carve'
   readonly count: number
-  readonly color: string
   readonly force: number
-  readonly burst: boolean
+  readonly time: number
+  readonly position: number
   readonly playerX: number
   readonly playerY: number
+  readonly speed: number
   readonly lateralVelocity: number
+  readonly steer: number
 }
 
 export type GameEvent =
   | { readonly type: 'hud-changed'; readonly hud: HudState }
   | { readonly type: 'run-ended'; readonly stats: RunStats }
   | { readonly type: 'sound'; readonly sound: GameSound }
-  | { readonly type: 'audio-speed'; readonly speed01: number; readonly active: boolean }
+  | {
+      readonly type: 'audio-speed'
+      readonly speed01: number
+      readonly active: boolean
+    }
   | { readonly type: 'music'; readonly action: 'start'; readonly key: number }
   | { readonly type: 'music'; readonly action: 'stop' }
   | { readonly type: 'view-effect'; readonly effect: SprayEffect }
