@@ -1,17 +1,81 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { getDifficulty, getLevel } from '../src/game/levels'
+import { getDifficulty, getLevel, LEVELS } from '../src/game/levels'
 import { generateTrack, SEGMENT_LENGTH } from '../src/game/track'
 import {
+  chaseFieldOfView,
   getChaseCameraPose,
   smoothCameraHeight,
   terrainSightlineClearance,
 } from '../src/rendering/camera'
-import { sampleCourse, type CoursePoint } from '../src/rendering/course'
+import {
+  REAR_SEGMENTS,
+  sampleCourse,
+  WORLD_SCALE,
+  type CoursePoint,
+} from '../src/rendering/course'
 
 const seeds = [0, 1, 42, 1337, 0x12345678, 0xffffffff] as const
 
 describe('terrain-aware chase camera', () => {
+  it('frames the rider at either edge and the hazards reachable on the approach', () => {
+    const points: CoursePoint[] = []
+    const projected = new THREE.Vector3()
+    for (const level of LEVELS) {
+      const track = generateTrack(level, getDifficulty('hard'), 4242)
+      const width = level.roadWidth * WORLD_SCALE
+      for (const aspect of [390 / 844, 16 / 9]) {
+        const camera = new THREE.PerspectiveCamera(
+          chaseFieldOfView(aspect),
+          aspect,
+          0.5,
+          1000,
+        )
+        for (let row = 120; row < track.segments.length - 80; row += 35) {
+          sampleCourse(track, (row + 0.6) * SEGMENT_LENGTH, points)
+          for (const x of [-width + 2, 0, width - 2]) {
+            const pose = getChaseCameraPose({
+              aspect,
+              halfWidth: width,
+              playerX: x,
+              playerY: 0,
+              points,
+            })
+            camera.position.set(
+              pose.position.x,
+              pose.position.y,
+              pose.position.z,
+            )
+            camera.lookAt(pose.target.x, pose.target.y, pose.target.z)
+            camera.updateMatrixWorld()
+            const context = `${level.id}, row ${row}, x ${x}, aspect ${aspect}`
+            for (const side of [-1, 1]) {
+              projected.set(x + side * 2, 2, 0).project(camera)
+              expect(Math.abs(projected.x), context).toBeLessThan(0.97)
+              // At 30 world units, cover a change of lane; farther out, show the whole approach.
+              for (const [ahead, reach] of [
+                [30, width * 0.6],
+                [60, width * 2],
+              ]) {
+                const p =
+                  points[
+                    REAR_SEGMENTS +
+                      Math.round(ahead / (SEGMENT_LENGTH * WORLD_SCALE))
+                  ]
+                const hazardX = Math.max(
+                  -width + 2,
+                  Math.min(width - 2, x + side * reach),
+                )
+                projected.set(p.x + hazardX, p.y + 1, p.z).project(camera)
+                expect(Math.abs(projected.x), context).toBeLessThan(0.98)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
   it('keeps the rider visible over the skateboard crest around 9% down', () => {
     const level = getLevel('skateboard')
     const track = generateTrack(level, getDifficulty('medium'), 1337)
@@ -23,6 +87,7 @@ describe('terrain-aware chase camera', () => {
       const position = index * SEGMENT_LENGTH
       sampleCourse(track, position, points)
       const camera = getChaseCameraPose({
+        halfWidth: track.segments[0].width * WORLD_SCALE,
         aspect: 695 / 880,
         playerX: 0,
         playerY: 0,
@@ -58,6 +123,7 @@ describe('terrain-aware chase camera', () => {
         for (let index = 100; index < track.segments.length - 80; index += 5) {
           sampleCourse(track, index * SEGMENT_LENGTH, points)
           const camera = getChaseCameraPose({
+            halfWidth: track.segments[0].width * WORLD_SCALE,
             aspect: 16 / 9,
             playerX: 0,
             playerY: 0,
@@ -91,6 +157,7 @@ describe('terrain-aware chase camera', () => {
     sampleCourse(track, 233 * SEGMENT_LENGTH, points)
     const playerY = 8.5
     const pose = getChaseCameraPose({
+      halfWidth: track.segments[0].width * WORLD_SCALE,
       aspect: 695 / 880,
       playerX: 0,
       playerY,
@@ -120,6 +187,7 @@ describe('terrain-aware chase camera', () => {
     let position = 170 * SEGMENT_LENGTH
     sampleCourse(track, position, points)
     let camera = getChaseCameraPose({
+      halfWidth: track.segments[0].width * WORLD_SCALE,
       aspect,
       playerX: 0,
       playerY: 0,
@@ -132,6 +200,7 @@ describe('terrain-aware chase camera', () => {
       position += 8_000 * delta
       sampleCourse(track, position, points)
       const desired = getChaseCameraPose({
+        halfWidth: track.segments[0].width * WORLD_SCALE,
         aspect,
         playerX: 0,
         playerY: 0,
@@ -175,6 +244,7 @@ describe('terrain-aware chase camera', () => {
       ) {
         sampleCourse(track, position, points)
         const pose = getChaseCameraPose({
+          halfWidth: track.segments[0].width * WORLD_SCALE,
           aspect,
           playerX: 0,
           playerY: 0,
@@ -214,6 +284,7 @@ describe('terrain-aware chase camera', () => {
         for (let index = 100; index < track.segments.length - 80; index += 5) {
           sampleCourse(track, index * SEGMENT_LENGTH, points)
           const pose = getChaseCameraPose({
+            halfWidth: track.segments[0].width * WORLD_SCALE,
             aspect: 695 / 880,
             playerX: 0,
             playerY: 0,

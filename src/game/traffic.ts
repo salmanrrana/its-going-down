@@ -9,6 +9,7 @@ import {
   INTRO_SEGMENTS,
   OUTRO_SEGMENTS,
   rampLandingClearanceSegments,
+  rampLandingReach,
   SEGMENT_LENGTH,
   type Track,
 } from './track'
@@ -20,6 +21,8 @@ export const TRAFFIC_CAPACITY = 12
 const GATE_MARGIN = 600
 const HEADWAY = 2200
 const BRAKE = 6200
+/** Evenly spaced rider lanes, edge to edge, all fully on the surface. */
+const LANES = 13
 const PALETTE = [0x397ce5, 0xc454c5, 0x13a27c, 0xefb329, 0xcd3a4e, 0x446ad1]
 
 export interface TrafficTurn {
@@ -62,6 +65,7 @@ interface Span {
   right: number
 }
 
+/** A stretch of course where rider centres must stay out of the blocked spans. */
 interface Gate {
   start: number
   end: number
@@ -74,43 +78,41 @@ interface TrafficPlayer {
   lateralVelocity: number
 }
 
-/** Block rider positions that would touch an obstacle or shrink the last wide gap. */
-function blockedLanes(
-  occupied: Span[],
+/** Block rider centres that would touch an obstacle or squeeze the only wide gap below `minimum`. */
+function clusterBlocks(
+  obstacles: Span[],
   width: number,
   minimum: number,
 ): Span[] {
-  const blocked = occupied.map(({ left, right }) => ({
+  const blocked = obstacles.map(({ left, right }) => ({
     left: left - TRAFFIC_HALF_WIDTH,
     right: right + TRAFFIC_HALF_WIDTH,
   }))
-  occupied.sort((a, b) => a.left - b.left)
-  let gap: Span | null = null
+  const wide: Span[] = []
   let edge = -width
-  for (const obstacle of [...occupied, { left: width, right: width }]) {
-    const right = Math.min(width, obstacle.left)
-    if (right - edge >= minimum) {
-      // A rider that avoids the obstacle between two gaps can only close one.
-      if (gap) return blocked
-      gap = { left: edge, right }
-    }
-    edge = Math.max(edge, obstacle.right)
+  const sorted = [...obstacles].sort((a, b) => a.left - b.left)
+  for (const { left, right } of [...sorted, { left: width, right: width }]) {
+    const end = Math.min(width, left)
+    if (end - edge >= minimum) wide.push({ left: edge, right: end })
+    edge = Math.max(edge, right)
   }
-  if (!gap) {
-    // Leave the whole road open if a custom course starts below the minimum.
-    blocked.push({
-      left: -width - TRAFFIC_HALF_WIDTH,
-      right: width + TRAFFIC_HALF_WIDTH,
-    })
-    return blocked
-  }
+  // A rider can only sit in one gap, so a second wide gap always stays open.
+  if (wide.length > 1) return blocked
+  // Keep riders out entirely if a custom course leaves no wide gap at all.
+  if (!wide.length) return [{ left: -Infinity, right: Infinity }]
+  const [gap] = wide
   const left = gap.right - minimum - TRAFFIC_HALF_WIDTH
   const right = gap.left + minimum + TRAFFIC_HALF_WIDTH
   if (left <= right) blocked.push({ left, right })
   return blocked
 }
 
-/** Turn static clusters and ramp landings into longitudinal bands with restricted lanes. */
+/**
+ * Build the course's gates in order. Ramp landings block the ramp plus the
+ * corridor a launched player can always land in, clusters block their
+ * obstacles and the last passing gap, and the outro blocks its middle half.
+ * Each leaves on-road lanes open, so riders never leave the surface.
+ */
 function createGates(
   track: Track,
   level: LevelDef,
@@ -118,48 +120,38 @@ function createGates(
 ): Gate[] {
   const clearance =
     rampLandingClearanceSegments(level, difficulty) * SEGMENT_LENGTH
-  const shoulder = level.roadWidth + PLAYER_HALF_WIDTH + TRAFFIC_HALF_WIDTH
-  const offRoad = [{ left: -shoulder, right: shoulder }]
-  const ramps: Gate[] = []
-  for (const segment of track.segments) {
-    if (segment.ramp) {
-      ramps.push({
-        start: segment.z - GATE_MARGIN,
-        end: segment.z + clearance + GATE_MARGIN,
-        blocked: offRoad,
+  const landing =
+    rampLandingReach(level) + PLAYER_HALF_WIDTH + TRAFFIC_HALF_WIDTH
+  const minimum = Math.max(difficulty.minGap, 2 * PLAYER_HALF_WIDTH + 60)
+  const gates: Gate[] = []
+  for (const { z, width, ramp, obstacles } of track.segments) {
+    if (ramp) {
+      const reach = ramp.width + landing
+      gates.push({
+        start: z - GATE_MARGIN,
+        end: z + clearance + GATE_MARGIN,
+        blocked: [{ left: ramp.x - reach, right: ramp.x + reach }],
+      })
+    }
+    if (obstacles.length) {
+      const spans = obstacles.map(({ x, scale }) => ({
+        left: x - OBSTACLE_HALF_WIDTH * scale,
+        right: x + OBSTACLE_HALF_WIDTH * scale,
+      }))
+      gates.push({
+        start: z - GATE_MARGIN,
+        end: z + GATE_MARGIN,
+        blocked: clusterBlocks(spans, width, minimum),
       })
     }
   }
-  ramps.push({
+  const middle = level.roadWidth / 2 + TRAFFIC_HALF_WIDTH
+  gates.push({
     start: track.totalLength - OUTRO_SEGMENTS * SEGMENT_LENGTH,
-    end: track.totalLength,
-    blocked: offRoad,
+    end: Infinity,
+    blocked: [{ left: -middle, right: middle }],
   })
-
-  const clusters: Gate[] = []
-  const minimum = Math.max(difficulty.minGap, 2 * PLAYER_HALF_WIDTH + 60)
-  for (const segment of track.segments) {
-    if (!segment.obstacles.length) continue
-    const start = segment.z - GATE_MARGIN
-    const end = segment.z + GATE_MARGIN
-    const ramp = ramps.find((zone) => zone.start <= end && zone.end >= start)
-    if (ramp) {
-      // The shoulder also bypasses any cluster bordering a ramp zone.
-      ramp.start = Math.min(ramp.start, start)
-      ramp.end = Math.max(ramp.end, end)
-      continue
-    }
-    const occupied = segment.obstacles.map((obstacle) => ({
-      left: obstacle.x - OBSTACLE_HALF_WIDTH * obstacle.scale,
-      right: obstacle.x + OBSTACLE_HALF_WIDTH * obstacle.scale,
-    }))
-    clusters.push({
-      start,
-      end,
-      blocked: blockedLanes(occupied, segment.width, minimum),
-    })
-  }
-  return [...ramps, ...clusters].sort((a, b) => a.start - b.start)
+  return gates
 }
 
 /** Sample a signalled lane change, including its stationary lead-in. */
@@ -194,7 +186,6 @@ export class Traffic {
   private readonly rng: () => number
   private readonly gates: Gate[]
   private readonly lanes: number[]
-  private readonly roadWidth: number
   private readonly topSpeed: number
   private nextSpawn = 0
   private nextId = 0
@@ -209,16 +200,13 @@ export class Traffic {
   ) {
     this.gates = createGates(track, level, difficulty)
     this.rng = makeRng(seed ^ 0x7651fad3)
-    this.roadWidth = level.roadWidth
     this.topSpeed = level.physics.topSpeed * difficulty.speedScale
-    const edge = this.roadWidth - TRAFFIC_HALF_WIDTH
-    const shoulder =
-      this.roadWidth + PLAYER_HALF_WIDTH + TRAFFIC_HALF_WIDTH + 120
-    this.lanes = [
-      -shoulder,
-      ...Array.from({ length: 13 }, (_, lane) => ((lane - 6) / 6) * edge),
-      shoulder,
-    ]
+    const edge = level.roadWidth - TRAFFIC_HALF_WIDTH
+    const middle = (LANES - 1) / 2
+    this.lanes = Array.from(
+      { length: LANES },
+      (_, lane) => ((lane - middle) / middle) * edge,
+    )
   }
 
   /** Read live values for assist and collision within the current simulation tick. */
@@ -283,19 +271,10 @@ export class Traffic {
     }
   }
 
-  /** Find the first restricted band that has not already been passed. */
-  private gateAt(position: number): number {
-    let low = 0
-    let high = this.gates.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (this.gates[middle].end < position) low = middle + 1
-      else high = middle
-    }
-    return low
-  }
-
-  /** Return how far a swept lateral span can travel before entering a restricted band. */
+  /**
+   * Return how far a lateral sweep from x to target can travel before entering
+   * a gate that blocks it. `gateIndex` is the first gate not yet passed.
+   */
   private clearUntil(
     gateIndex: number,
     from: number,
@@ -318,7 +297,7 @@ export class Traffic {
     return to
   }
 
-  /** Pick an open starting lane beyond the draw distance, clear of ramps and other riders. */
+  /** Pick an open starting lane beyond the draw distance, clear of gates and other riders. */
   private spawn(playerPosition: number): void {
     if (this.riders.length >= Math.min(this.config.maxRiders, TRAFFIC_CAPACITY))
       return
@@ -341,18 +320,16 @@ export class Traffic {
         position = neighbor.position + HEADWAY + 1
         continue
       }
-      const gate = this.gateAt(position)
+      const gate = this.gates.findIndex((zone) => zone.end >= position)
       const zone = this.gates[gate]
-      // A spawn must be in an open stretch, even if the lane could pass the cluster.
-      if (zone && zone.start <= position) {
+      // A spawn must be in an open stretch, even if the lane could pass the gate.
+      if (zone.start <= position) {
         position = zone.end + 1
         continue
       }
       const end = position + cruise * 0.72
       const safe = this.lanes.filter(
-        (x) =>
-          Math.abs(x) < this.roadWidth &&
-          this.clearUntil(gate, position, end, x, x) >= end,
+        (x) => this.clearUntil(gate, position, end, x, x) >= end,
       )
       if (!safe.length) {
         position = zone.end + 1
@@ -393,20 +370,21 @@ export class Traffic {
     )
   }
 
-  /** Telegraph optional weaves early and choose a lane with more runway before a blockage. */
+  /**
+   * Telegraph optional weaves early. When a gate blocks the current lane, pick
+   * the lane with the most runway past it for the least movement instead.
+   */
   private chooseTurn(rider: Rider, player: TrafficPlayer): TrafficTurn | null {
     const { position, x, cruise, gate } = rider
     const horizon = position + cruise * 3
     const heldUntil = this.clearUntil(gate, position, horizon, x, x)
     const avoiding = heldUntil < position + cruise * 2.1
-    const rejoining = Math.abs(x) > this.roadWidth
     if (!avoiding && this.time < rider.nextWeave) return null
 
     let best: TrafficTurn | null = null
     let bestScore = -Infinity
     for (const to of this.lanes) {
-      if (to === x || (!avoiding && Math.abs(to) > this.roadWidth)) continue
-      if (!this.canSignal(rider, to, player)) continue
+      if (to === x || !this.canSignal(rider, to, player)) continue
       const distance = Math.abs(to - x)
       const tell = this.config.tellSeconds
       // Smoothstep peaks at 1.5 times the average lateral speed.
@@ -418,7 +396,7 @@ export class Traffic {
       const turningUntil = this.clearUntil(gate, position, end, x, to)
       if (this.clearUntil(gate, position, position + 0.5, x, to) <= position)
         continue
-      if (!avoiding && !rejoining && turningUntil < end) continue
+      if (!avoiding && turningUntil < end) continue
       const runway = this.clearUntil(
         gate,
         turningUntil,
@@ -433,12 +411,8 @@ export class Traffic {
       const score = avoiding
         ? Math.min(runway - heldUntil, cruise * 0.85) -
           distance * 1.3 -
-          (end - turningUntil) * 0.8 -
-          (Math.abs(to) > this.roadWidth ? cruise * 0.55 : 0)
-        : this.rng() * 1000 -
-          (rejoining
-            ? distance + (end - turningUntil)
-            : Math.abs(distance - 820))
+          (end - turningUntil) * 0.8
+        : this.rng() * 1000 - Math.abs(distance - 820)
       if (score <= bestScore) continue
       bestScore = score
       best = { from: x, to, tell, duration, elapsed: 0 }
@@ -459,14 +433,17 @@ export class Traffic {
     dt: number,
     player: TrafficPlayer,
   ): void {
-    while (this.gates[rider.gate]?.end < rider.position) rider.gate++
+    while (this.gates[rider.gate].end < rider.position) rider.gate++
     const previousX = rider.x
-    let turn = rider.turn
+    const turn = rider.turn
     if (turn) {
-      turn = { ...turn, elapsed: turn.elapsed + dt }
-      rider.turn = turn
+      rider.turn = { ...turn, elapsed: turn.elapsed + dt }
       rider.x = trafficXAt(rider, 0)
-      if (turn.elapsed >= turn.tell + turn.duration) rider.turn = null
+      if (rider.turn.elapsed >= turn.tell + turn.duration) {
+        // Land exactly on the lane so lane comparisons and edges stay exact.
+        rider.x = turn.to
+        rider.turn = null
+      }
     } else {
       rider.turn = this.chooseTurn(rider, player)
     }

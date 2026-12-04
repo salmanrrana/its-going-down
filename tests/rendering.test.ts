@@ -3,6 +3,8 @@ import { OBSTACLE_HALF_WIDTH } from '../src/game/constants'
 import { LEVELS, getDifficulty } from '../src/game/levels'
 import { generateTrack, SEGMENT_LENGTH } from '../src/game/track'
 import {
+  REAR_SEGMENTS,
+  VISIBLE_SEGMENTS,
   sampleCourse,
   WORLD_SCALE,
   type CoursePoint,
@@ -19,13 +21,13 @@ describe('3D course alignment', () => {
     const points: CoursePoint[] = []
     const index = 120
     sampleCourse(track, index * SEGMENT_LENGTH, points)
-    expect(points[20].x).toBeCloseTo(0)
-    expect(points[20].y).toBeCloseTo(0)
-    expect(points[20].index).toBe(index)
-    expect(points[20].z).toBeCloseTo(0)
+    expect(points[REAR_SEGMENTS].x).toBeCloseTo(0)
+    expect(points[REAR_SEGMENTS].y).toBeCloseTo(0)
+    expect(points[REAR_SEGMENTS].index).toBe(index)
+    expect(points[REAR_SEGMENTS].z).toBeCloseTo(0)
     sampleCourse(track, (index - 1) * SEGMENT_LENGTH, points)
-    expect(points[21].index).toBe(index)
-    expect(points[21].z).toBe(-SEGMENT_LENGTH * WORLD_SCALE)
+    expect(points[REAR_SEGMENTS + 1].index).toBe(index)
+    expect(points[REAR_SEGMENTS + 1].z).toBe(-SEGMENT_LENGTH * WORLD_SCALE)
   })
   it('interpolates the ground under the player and reuses its bounded buffer', () => {
     const points: CoursePoint[] = []
@@ -34,11 +36,13 @@ describe('3D course alignment', () => {
     expect(ground).toBeCloseTo(
       (track.segments[120].y + track.segments[121].y) / 2,
     )
-    expect((points[20].y + points[21].y) / 2).toBeCloseTo(0)
+    expect(
+      (points[REAR_SEGMENTS].y + points[REAR_SEGMENTS + 1].y) / 2,
+    ).toBeCloseTo(0)
     const first = points[0]
     for (const z of [0, position, track.totalLength - 1, 0]) {
       sampleCourse(track, z, points)
-      expect(points).toHaveLength(191)
+      expect(points).toHaveLength(REAR_SEGMENTS + VISIBLE_SEGMENTS + 1)
       expect(points.every((p) => [p.x, p.y, p.z].every(Number.isFinite))).toBe(
         true,
       )
@@ -54,14 +58,20 @@ describe('3D course alignment', () => {
 
     sampleCourse(curvedTrack, 120 * SEGMENT_LENGTH, points)
 
-    expect(points[20].x).toBeCloseTo(0)
-    expect(points[21].x).toBeCloseTo(10 * WORLD_SCALE)
-    expect(points[22].x).toBeCloseTo(40 * WORLD_SCALE)
+    expect(points[REAR_SEGMENTS].x).toBeCloseTo(0)
+    expect(points[REAR_SEGMENTS + 1].x).toBeCloseTo(10 * WORLD_SCALE)
+    expect(points[REAR_SEGMENTS + 2].x).toBeCloseTo(40 * WORLD_SCALE)
 
     sampleCourse(curvedTrack, 120.5 * SEGMENT_LENGTH, points)
 
-    expect(points[20].x).toBeCloseTo(-5 * WORLD_SCALE)
-    expect(points[21].x).toBeCloseTo(5 * WORLD_SCALE)
+    expect(points[REAR_SEGMENTS].x).toBeCloseTo(-5 * WORLD_SCALE)
+    expect(points[REAR_SEGMENTS + 1].x).toBeCloseTo(5 * WORLD_SCALE)
+
+    // A fixed hazard twenty rows ahead must not jump when the player crosses a row.
+    sampleCourse(curvedTrack, 121 * SEGMENT_LENGTH - 0.001, points)
+    const before = points[REAR_SEGMENTS + 20].x
+    sampleCourse(curvedTrack, 121 * SEGMENT_LENGTH, points)
+    expect(points[REAR_SEGMENTS + 19].x).toBeCloseTo(before, 4)
   })
 })
 

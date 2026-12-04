@@ -3,7 +3,7 @@ import { FIXED_STEP_SECONDS as STEP } from '../src/core/fixed-step'
 import { JUMP_CLEARANCE } from '../src/game/constants'
 import { Game } from '../src/game/game'
 import { getDifficulty, LEVELS } from '../src/game/levels'
-import { SEGMENT_LENGTH } from '../src/game/track'
+import { rampLandingReach, SEGMENT_LENGTH } from '../src/game/track'
 import type { LevelDef } from '../src/game/types'
 
 // Straight, hazard-free approach isolates jump response without bypassing Game.update.
@@ -70,6 +70,42 @@ describe('responsive obstacle jumps', () => {
       ).toBeGreaterThanOrEqual(0.35)
       expect(airTime, 'no floaty hang time').toBeGreaterThan(0.55)
       expect(airTime, 'no floaty hang time').toBeLessThanOrEqual(0.82)
+    })
+
+    // Traffic keeps out of this corridor around every ramp landing.
+    it(`${level.id} can counter-steer to a stop within the ramp landing reach`, () => {
+      const game = approach(level)
+      const { steerRate, grip } = level.physics
+      // Swing left for room, then hold right for five grip time constants,
+      // which brings sideways speed to its top.
+      for (let tick = 0; tick < 120; tick++) {
+        if (game.currentSnapshot.playerX < -level.roadWidth * 0.6) break
+        game.update(STEP, { steer: -1, jump: false })
+      }
+      for (let tick = 0; tick < 5 / grip / STEP; tick++)
+        game.update(STEP, { steer: 1, jump: false })
+      const state = game.currentSnapshot
+      expect(state.lateralVelocity).toBeGreaterThan(
+        ((steerRate * 1000) / grip) * 0.9,
+      )
+      const index = Math.floor(state.position / SEGMENT_LENGTH) + 1
+      state.track.segments[index].ramp = {
+        x: state.playerX,
+        width: 1000,
+        power: 2,
+      }
+      for (let tick = 0; tick < 10 && !game.currentSnapshot.airborne; tick++)
+        game.update(STEP, { steer: 1, jump: false })
+      const takeoff = game.currentSnapshot.playerX
+      let furthest = takeoff
+      for (let tick = 0; tick < 60; tick++) {
+        if (game.currentSnapshot.lateralVelocity <= 0) break
+        expect(game.currentSnapshot.airborne).toBe(true)
+        game.update(STEP, { steer: -1, jump: false })
+        furthest = Math.max(furthest, game.currentSnapshot.playerX)
+      }
+      expect(game.currentSnapshot.lateralVelocity).toBeLessThanOrEqual(0)
+      expect(furthest - takeoff).toBeLessThanOrEqual(rampLandingReach(level))
     })
 
     it(`${level.id} clears hazards approached 0.2–0.5 seconds after takeoff`, () => {

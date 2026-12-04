@@ -135,7 +135,9 @@ font includes its SIL Open Font License.
   every cluster, so no course is ever impossible.
 - **Physics** — per-sport tuning of grip, steering rate, centrifugal pull,
   gravity and jump impulse. Lateral velocity bleeds off exponentially, which is
-  what separates the kart's bite from the boat's slide.
+  what separates the kart's bite from the boat's slide. On the river and the
+  wave the bank is a wall that keeps the hull in the water; hitting it on Medium
+  or Hard bounces you off and scrubs speed but costs no life.
 
 ### Layout
 

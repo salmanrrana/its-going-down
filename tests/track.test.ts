@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PLAYER_HALF_WIDTH } from '../src/game/renderer'
-import { OBSTACLE_HALF_WIDTH } from '../src/game/rules'
+import { OBSTACLE_HALF_WIDTH } from '../src/game/constants'
 import {
   generateTrack,
   rampLandingClearanceSegments,
@@ -11,8 +11,14 @@ import { RUN_FIXTURES } from './fixtures/runs'
 function widestObstacleGap(segment: Segment): number {
   const blocked = segment.obstacles
     .map((obstacle) => ({
-      start: Math.max(-segment.width, obstacle.x - OBSTACLE_HALF_WIDTH * obstacle.scale),
-      end: Math.min(segment.width, obstacle.x + OBSTACLE_HALF_WIDTH * obstacle.scale),
+      start: Math.max(
+        -segment.width,
+        obstacle.x - OBSTACLE_HALF_WIDTH * obstacle.scale,
+      ),
+      end: Math.min(
+        segment.width,
+        obstacle.x + OBSTACLE_HALF_WIDTH * obstacle.scale,
+      ),
     }))
     .sort((a, b) => a.start - b.start)
 
@@ -35,10 +41,7 @@ describe('seeded track generation', () => {
     for (const { level, difficulty, seed, track } of GENERATED_RUNS) {
       const repeated = generateTrack(level, difficulty, seed)
 
-      expect(
-        repeated,
-        `${level.id}/${difficulty.id}/${seed}`,
-      ).toEqual(track)
+      expect(repeated, `${level.id}/${difficulty.id}/${seed}`).toEqual(track)
     }
   })
 
@@ -85,7 +88,9 @@ describe('seeded track generation', () => {
   it('limits every Easy obstacle cluster to one hazard', () => {
     for (const { difficulty, track } of GENERATED_RUNS) {
       if (difficulty.id !== 'easy') continue
-      expect(Math.max(...track.segments.map((segment) => segment.obstacles.length))).toBe(1)
+      expect(
+        Math.max(...track.segments.map((segment) => segment.obstacles.length)),
+      ).toBe(1)
     }
   })
 })

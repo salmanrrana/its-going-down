@@ -49,6 +49,20 @@ export interface Track {
   totalLength: number
 }
 
+/**
+ * How far beyond a ramp's edge a launched player can land if they counter-steer
+ * from takeoff. Top sideways speed is steerRate / grip and air counter-steer
+ * brakes it at steerRate × airControl × counterSteer; the extra 10% covers the
+ * small centrifugal pull on curves.
+ */
+export function rampLandingReach({ physics }: LevelDef): number {
+  const { steerRate, grip, airControl, counterSteer } = physics
+  return (
+    (1.1 * steerRate * 1000) / (2 * grip * grip * airControl * counterSteer)
+  )
+}
+
+/** Segments after a ramp that its strongest launch can fly over, plus room to land. */
 export function rampLandingClearanceSegments(
   level: LevelDef,
   difficulty: DifficultyDef,

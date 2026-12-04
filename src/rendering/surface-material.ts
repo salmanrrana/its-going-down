@@ -106,6 +106,10 @@ export class SurfaceMaterial {
             float waveB = sin(surfaceUv.x * -0.42 + surfaceUv.y * 0.72 + uSurfaceTime * 1.35);
             float shimmer = (waveA + waveB) * 0.035 + pow(max(0.0, waveA), 10.0) * 0.12;
             diffuseColor.rgb *= 0.95 + broad * 0.08 + shimmer;
+            if (uRiverHalfWidth > 0.0) {
+              float shallows = smoothstep(uRiverHalfWidth - 2.4, uRiverHalfWidth, abs(surfaceUv.x));
+              diffuseColor.rgb += shallows * vec3(0.045, 0.095, 0.065);
+            }
           }`,
         )
         .replace(

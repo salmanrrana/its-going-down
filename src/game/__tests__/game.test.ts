@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FIXED_STEP_SECONDS, FixedStepClock } from '../../core/fixed-step'
 import type { GameEvent, InputFrame } from '../contracts'
-import { JUMP_CLEARANCE } from '../constants'
+import { JUMP_CLEARANCE, PLAYER_HALF_WIDTH } from '../constants'
 import { Game } from '../game'
 import { getDifficulty, getLevel, LEVELS } from '../levels'
 import { SEGMENT_LENGTH } from '../track'
@@ -256,6 +256,39 @@ describe('Game simulation contracts', () => {
     )
   })
 
+  it('keeps water levels in the water, scrubbing speed at the bank without costing a life', () => {
+    for (const sportLevel of LEVELS.filter((candidate) => candidate.water)) {
+      const wall = sportLevel.roadWidth - PLAYER_HALF_WIDTH
+      for (const id of ['medium', 'hard'] as const) {
+        const label = `${sportLevel.id}/${id}`
+        const banked = new Game(sportLevel, getDifficulty(id), 41)
+        const straight = new Game(sportLevel, getDifficulty(id), 41)
+        startRunning(banked)
+        startRunning(straight)
+        let furthest = 0
+        for (let tick = 0; tick < 240; tick++) {
+          // Crash knockback must not carry the hull past the bank either.
+          if (tick === 180) addObstacleAtNextSegment(banked)
+          banked.update(FIXED_STEP_SECONDS, { steer: 1, jump: false })
+          straight.update(FIXED_STEP_SECONDS, noInput)
+          furthest = Math.max(
+            furthest,
+            Math.abs(banked.currentSnapshot.playerX),
+          )
+          if (tick === 179) {
+            expect(banked.stats.hits, label).toBe(0)
+            expect(banked.currentSnapshot.speed, label).toBeLessThan(
+              straight.currentSnapshot.speed * 0.9,
+            )
+          }
+        }
+        expect(furthest, label).toBeLessThanOrEqual(wall)
+        expect(furthest, label).toBeGreaterThan(wall - 1)
+        expect(banked.stats.hits, label).toBe(1)
+      }
+    }
+  })
+
   it('lets every manual jump exceed hazard clearance and reports landing impulse', () => {
     for (const sportLevel of LEVELS) {
       const game = new Game(sportLevel, difficulty, 41)
@@ -388,7 +421,8 @@ describe('Game simulation contracts', () => {
   it('recovers from a crash with monotonic speed and controlled lateral damping', () => {
     const game = new Game(level, difficulty, 63)
     startRunning(game)
-    advanceTicks(game, 90, { steer: 1, jump: false })
+    // Build sideways speed but crash well before the verge.
+    advanceTicks(game, 60, { steer: 1, jump: false })
     const targetIndex = addObstacleAtNextSegment(game)
     while (
       game.stats.hits === 0 &&
@@ -421,6 +455,8 @@ describe('Game simulation contracts', () => {
         const heldInput = { steer, jump: false }
         const label = `${sportLevel.id}:${steer}`
         const game = new Game(sportLevel, easy, 85)
+        const wall =
+          sportLevel.roadWidth - (sportLevel.water ? PLAYER_HALF_WIDTH : 0)
         for (
           let tick = 0;
           tick < 9000 && game.currentPhase !== 'finished';
@@ -430,7 +466,7 @@ describe('Game simulation contracts', () => {
           expect(
             Math.abs(game.currentSnapshot.playerX),
             label,
-          ).toBeLessThanOrEqual(sportLevel.roadWidth)
+          ).toBeLessThanOrEqual(wall)
         }
         expect(game.currentPhase, label).toBe('finished')
         expect(game.stats.completed, label).toBe(true)

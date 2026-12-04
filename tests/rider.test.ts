@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { LEVELS } from '../src/game/levels'
+import { PLAYER_HALF_WIDTH } from '../src/game/constants'
+import { WORLD_SCALE } from '../src/rendering/course'
 import type { RenderState } from '../src/game/render-state'
 import { createRiderVisual } from '../src/rendering/rider'
 
@@ -24,6 +26,40 @@ const neutral: RenderState = {
 }
 
 describe('articulated sport riders', () => {
+  it('keeps the banked speedboat inside the player collision width on either turn', () => {
+    const rider = createRiderVisual('boat', 0.55)
+    const bounds = new THREE.Box3()
+    for (const side of [-1, 1]) {
+      rider.reset()
+      for (let tick = 0; tick < 60; tick++) {
+        const motion = rider.update(
+          {
+            ...neutral,
+            speed: 7500,
+            time: tick / 60,
+            steer: side,
+            carve: side,
+            lean: side * 0.55,
+            lateralVelocity: side * 4800,
+          },
+          1 / 60,
+          0.06,
+        )
+        rider.root.rotation.set(
+          motion.pitch,
+          motion.heading,
+          motion.roll,
+          'YXZ',
+        )
+        bounds.setFromObject(rider.root, true)
+        expect(Math.max(-bounds.min.x, bounds.max.x)).toBeLessThanOrEqual(
+          PLAYER_HALF_WIDTH * WORLD_SCALE,
+        )
+      }
+    }
+    rider.dispose()
+  })
+
   it('rests skateboard wheels on the road without burying them', () => {
     const rider = createRiderVisual('skateboard')
     rider.update(neutral)

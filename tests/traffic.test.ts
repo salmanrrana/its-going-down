@@ -12,7 +12,9 @@ import { Game } from '../src/game/game'
 import { getDifficulty, getLevel } from '../src/game/levels'
 import {
   INTRO_SEGMENTS,
+  OUTRO_SEGMENTS,
   rampLandingClearanceSegments,
+  rampLandingReach,
   SEGMENT_LENGTH,
 } from '../src/game/track'
 import {
@@ -86,7 +88,9 @@ function dodge(s: GameSnapshot): InputFrame {
     })
   }
   hazards.sort((a, b) => a.time - b.time)
-  const width = s.level.roadWidth
+  // Water walls the hull in at the bank, so only land has a verge to swerve onto.
+  const water = s.level.water
+  const width = s.level.roadWidth - (water ? PLAYER_HALF_WIDTH : 0)
   const resting = clamp(s.playerX, -width + 32, width - 32)
   if (!hazards.length) {
     return {
@@ -96,7 +100,7 @@ function dodge(s: GameSnapshot): InputFrame {
   }
   const targets = [resting]
   // A short shoulder swerve can rescue a tight approach, but costs too much for routine passes.
-  if (Math.abs(s.playerX) > width * 0.7) {
+  if (!water && Math.abs(s.playerX) > width * 0.7) {
     targets.push(Math.sign(s.playerX) * (width + 350))
   }
   if (hazards.length) targets.push(-width + 25, width - 25)
@@ -205,13 +209,14 @@ function steerTo(target: number, x: number, velocity: number): number {
   return clamp((target - x - velocity * 0.13) / 235, -1, 1)
 }
 
-/** Check moving riders against nearby obstacle planes and ramp landings independently of the planner. */
+/** Check moving riders against obstacle planes, ramp landing corridors and the outro, independently of the planner. */
 function corridorViolation(
   s: GameSnapshot,
-  rampLandings: ReadonlySet<number>,
+  rampLandings: ReadonlyMap<number, Interval>,
   minimum: number,
 ): string | null {
   const width = s.level.roadWidth
+  const outro = s.track.totalLength - OUTRO_SEGMENTS * SEGMENT_LENGTH
   for (let i = 0; i < s.traffic.length; i++) {
     const rider = s.traffic[i]
     const ahead = s.traffic[i - 1]
@@ -219,11 +224,21 @@ function corridorViolation(
       return 'riders are side by side'
     if (rider.position < INTRO_SEGMENTS * SEGMENT_LENGTH)
       return 'traffic entered the intro'
+    const landing = rampLandings.get(
+      Math.floor(rider.position / SEGMENT_LENGTH),
+    )
     if (
-      rampLandings.has(Math.floor(rider.position / SEGMENT_LENGTH)) &&
-      Math.abs(rider.x) < width + TRAFFIC_HALF_WIDTH
+      landing &&
+      rider.x + TRAFFIC_HALF_WIDTH > landing.left &&
+      rider.x - TRAFFIC_HALF_WIDTH < landing.right
     ) {
-      return 'traffic entered a ramp landing'
+      return `rider ${rider.id} entered a ramp landing corridor`
+    }
+    if (
+      rider.position >= outro &&
+      Math.abs(rider.x) - TRAFFIC_HALF_WIDTH < width / 2
+    ) {
+      return `rider ${rider.id} entered the middle of the outro`
     }
     const minRow = Math.max(
       0,
@@ -269,14 +284,22 @@ function corridorViolation(
 function drive({ level, difficulty, seed }: (typeof fixtures)[number]) {
   const game = new Game(level, difficulty, seed)
   const label = `${level.id}/${difficulty.id}/${seed}`
-  const ramps = new Set<number>()
+  // A launched player who counter-steers at once always lands inside this corridor.
+  const ramps = new Map<number, Interval>()
   const clearance = rampLandingClearanceSegments(level, difficulty)
-  for (const segment of game.currentSnapshot.track.segments) {
-    if (!segment.ramp) continue
-    for (let i = segment.index; i < segment.index + clearance; i++) ramps.add(i)
+  const reach = rampLandingReach(level) + PLAYER_HALF_WIDTH
+  for (const { index, ramp } of game.currentSnapshot.track.segments) {
+    if (!ramp) continue
+    const corridor = {
+      left: ramp.x - ramp.width - reach,
+      right: ramp.x + ramp.width + reach,
+    }
+    for (let i = index; i < index + clearance; i++) ramps.set(i, corridor)
   }
+  const segments = game.currentSnapshot.track.segments
   let violation: string | null = null
-  let onRoadOvertakes = 0
+  let offSurface = 0
+  let overtakes = 0
   const crashes: string[] = []
   for (let tick = 0; tick < 10000; tick++) {
     const before = game.currentSnapshot
@@ -302,17 +325,20 @@ function drive({ level, difficulty, seed }: (typeof fixtures)[number]) {
       Math.max(difficulty.minGap, 2 * PLAYER_HALF_WIDTH + 60),
     )
     for (const rider of s.traffic) {
-      if (Math.abs(rider.x) >= level.roadWidth || rider.position > s.position)
-        continue
+      const row = Math.floor(rider.position / SEGMENT_LENGTH)
+      const segment = segments[Math.min(row, segments.length - 1)]
+      if (Math.abs(rider.x) + TRAFFIC_HALF_WIDTH > segment.width) offSurface++
+      if (rider.position > s.position) continue
       const previous = before.traffic.find((other) => other.id === rider.id)
-      if (previous && previous.position > before.position) onRoadOvertakes++
+      if (previous && previous.position > before.position) overtakes++
     }
   }
   return {
     label,
     phase: game.currentPhase,
     violation,
-    onRoadOvertakes,
+    offSurface,
+    overtakes,
     crashes,
   }
 }
@@ -401,13 +427,17 @@ describe('traffic on the full course', () => {
     runs = fixtures.map(drive)
   }, 30000)
 
+  it('keeps every rider fully on the surface at every tick', () => {
+    expect(runs.filter((run) => run.offSurface)).toEqual([])
+  })
+
   it('leaves the required lateral corridor through every Medium and Hard fixture', () => {
     expect(runs.filter((run) => run.violation)).toEqual([])
   })
 
   it('lets the dodge bot finish every Medium and Hard fixture with live traffic', () => {
     expect(
-      runs.filter((run) => run.phase !== 'finished' || !run.onRoadOvertakes),
+      runs.filter((run) => run.phase !== 'finished' || !run.overtakes),
     ).toEqual([])
   })
 })

@@ -557,6 +557,8 @@ function createAthlete(id: LevelId): RiderRig {
 /** Build a vehicle with an independent steering wheel on the sprung chassis. */
 function createVehicle(id: LevelId): RiderRig {
   const rig = new Rig(id)
+  // Leave room for the outside wheels and bumpers to swing out during a hard carve.
+  rig.root.scale.setScalar(id === 'car' ? 0.88 : id === 'gokart' ? 0.92 : 1)
   const geometry = rig.own(createRider(id))
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -573,7 +575,11 @@ function createVehicle(id: LevelId): RiderRig {
     rig.materials.dark,
   )
   wheel.name = 'steering-wheel'
-  wheel.position.set(0, id === 'car' ? 1.8 : 1.85, id === 'boat' ? -0.35 : -0.6)
+  wheel.position.set(
+    0,
+    id === 'boat' ? 1.34 : id === 'car' ? 1.8 : 1.85,
+    id === 'boat' ? -0.35 : -0.6,
+  )
   wheel.rotation.x = -0.45
   wheel.castShadow = true
   rig.root.add(wheel)

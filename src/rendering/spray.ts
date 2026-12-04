@@ -13,7 +13,7 @@ import {
   type CoursePoint,
 } from './course'
 import type { RenderQuality } from './quality'
-import type { TrafficSpraySource } from './traffic'
+import { TRAFFIC_RIG_SCALE, type TrafficSpraySource } from './traffic'
 
 const enum Particle {
   Powder,
@@ -247,8 +247,8 @@ const PROFILES: Record<LevelId, SprayProfile> = {
     streams: [
       {
         particle: Particle.Droplet,
-        side: 1.84,
-        tail: -1.78,
+        side: 1.28,
+        tail: -1.05,
         paired: true,
         cruise: 220,
         carve: 82,
@@ -257,7 +257,7 @@ const PROFILES: Record<LevelId, SprayProfile> = {
       {
         particle: Particle.Droplet,
         side: 0.4,
-        tail: 2.72,
+        tail: 2.14,
         paired: true,
         throwback: true,
         size: 1.15,
@@ -268,7 +268,7 @@ const PROFILES: Record<LevelId, SprayProfile> = {
       {
         particle: Particle.Foam,
         side: 0.96,
-        tail: 2.53,
+        tail: 1.88,
         paired: true,
         cruise: 251,
         carve: 28,
@@ -308,8 +308,8 @@ const PROFILES: Record<LevelId, SprayProfile> = {
     streams: [
       {
         particle: Particle.Dust,
-        side: 1.56,
-        tail: 1.73,
+        side: 1.37,
+        tail: 1.52,
         paired: true,
         cruise: 56,
         carve: 178,
@@ -317,8 +317,8 @@ const PROFILES: Record<LevelId, SprayProfile> = {
       },
       {
         particle: Particle.Gravel,
-        side: 1.63,
-        tail: 1.75,
+        side: 1.43,
+        tail: 1.54,
         cruise: 1,
         carve: 32,
         verge: 38,
@@ -332,8 +332,8 @@ const PROFILES: Record<LevelId, SprayProfile> = {
     streams: [
       {
         particle: Particle.Smoke,
-        side: 1.55,
-        tail: 1.06,
+        side: 1.43,
+        tail: 0.98,
         paired: true,
         cruise: 0,
         carve: 288,
@@ -341,8 +341,8 @@ const PROFILES: Record<LevelId, SprayProfile> = {
       },
       {
         particle: Particle.Grass,
-        side: 1.6,
-        tail: 1.06,
+        side: 1.47,
+        tail: 0.98,
         cruise: 0,
         carve: 0,
         verge: 52,
@@ -879,8 +879,8 @@ export class SpraySystem {
           state.lateralVelocity,
           state.steer,
         )
-        birth.offsetX = stream.side * side
-        birth.offsetZ = level.water ? 2.45 : stream.tail
+        birth.offsetX = stream.side * side * TRAFFIC_RIG_SCALE
+        birth.offsetZ = stream.tail * TRAFFIC_RIG_SCALE
         birth.lateral = state.lateralVelocity * WORLD_SCALE
         birth.speed = state.speed * WORLD_SCALE
         birth.power = 0.48
@@ -914,6 +914,8 @@ export class SpraySystem {
       return
     const profile = PROFILES[level.id]
     const primary = profile.streams[0].particle
+    const riverWidth =
+      level.id === 'boat' ? level.roadWidth * WORLD_SCALE : Infinity
     const travel = s.position * WORLD_SCALE
     if (dt > 0) {
       for (let type = 0; type < STYLES.length; type++) {
@@ -926,6 +928,7 @@ export class SpraySystem {
         // Leave the wake on the course for its whole lifetime after the boat passes.
         if (
           this.age[i] + dt >= this.life[i] ||
+          (type === Particle.Foam && Math.abs(this.x[i]) >= riverWidth) ||
           (type !== Particle.Foam && travel - this.z[i] > 42)
         ) {
           const last = --this.count
@@ -969,8 +972,12 @@ export class SpraySystem {
         style.opacity *
         fadeIn *
         (foam ? Math.sqrt(fadeOut) : fadeOut * Math.sqrt(fadeOut))
-      const size =
+      const lifeSize =
         this.size[i] * lerp(0.82, style.growth, t) * lerp(0.72, 1, fadeIn)
+      // Surface foam breaks up at the bank; airborne droplets may splash across it.
+      const size = foam
+        ? Math.min(lifeSize, 2 * Math.max(0, riverWidth - Math.abs(this.x[i])))
+        : lifeSize
       const color = type === primary ? this.primaryTint : COLORS[type]
       const tone = this.tone[i]
       const z = travel - this.z[i]

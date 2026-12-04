@@ -43,6 +43,10 @@ export interface GameOptions {
 
 const NO_INPUT: InputFrame = { steer: 0, jump: false }
 const CRASH_RECOVERY_SECONDS = 0.9
+/** A boat or board scraping the bank slows toward this share of top speed. */
+const BANK_SPEED = 0.7
+/** Extra forward speed lost per unit of sideways speed when it hits the bank. */
+const BANK_SCRUB = 0.3
 
 export class Game {
   private track: Track
@@ -273,19 +277,29 @@ export class Game {
     this.playerX += this.lateralV * dt
 
     // playerX is the offset from the road centre, so the shared helper can
-    // enforce Easy's soft wall and the outer boundary for other difficulties.
+    // enforce Easy's soft wall, the water bank, and the outer land boundary.
     const bounds = applySurfaceBounds(
       this.playerX,
       this.lateralV,
       seg.width,
       unlosable,
+      this.level.water,
     )
     this.playerX = bounds.playerX
     this.lateralV = bounds.lateralV
     const relX = this.playerX
 
-    if (bounds.offSurface && !unlosable) {
+    const verge = bounds.offSurface && !unlosable
+    if (verge) {
       this.speed = moveTowards(this.speed, 0, phys.offSurfaceDrag * 0.55 * dt)
+    }
+    if (bounds.bankImpact > 0) {
+      // Scrub toward a slower bank speed, faster the harder the bank was hit.
+      const bankSpeed = Math.min(this.speed, this.topSpeed * BANK_SPEED)
+      const scrub = phys.offSurfaceDrag * dt + bounds.bankImpact * BANK_SCRUB
+      this.speed = moveTowards(this.speed, bankSpeed, scrub)
+    }
+    if (verge || bounds.bankImpact > 0) {
       this.shake = Math.max(this.shake, 3.5 * speed01)
       this.emitSpray('verge', 6, 0.5)
     }
@@ -474,10 +488,15 @@ export class Game {
       : 0
   }
 
-  /** Push away from a predicted contact, reversing when the road edge is too close. */
+  /**
+   * Push away from a predicted contact, reversing when the edge (or a water
+   * bank's wall) leaves too little room. 700 covers the widest sidestep a
+   * hazard needs, so it does not grow with the course.
+   */
   private steerAway(hazardX: number, width: number): number {
+    const wall = this.level.water ? width - PLAYER_HALF_WIDTH : width
     const away = hazardX > this.playerX ? -1 : 1
-    const room = away < 0 ? this.playerX + width : width - this.playerX
+    const room = away < 0 ? this.playerX + wall : wall - this.playerX
     return room > 700 ? away : -away
   }
 
