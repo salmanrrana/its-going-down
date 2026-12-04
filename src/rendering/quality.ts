@@ -1,4 +1,6 @@
 export interface RenderQuality {
+  /** Phones and small touch tablets get the 'mobile' tier; heavy effects scale down there. */
+  readonly tier: 'desktop' | 'mobile'
   readonly maxPixelRatio: number
   readonly maxFramebufferPixels: number
   readonly shadowMapSize: 1024 | 2048
@@ -18,6 +20,7 @@ export function detectRenderQuality(): RenderQuality {
 
   return mobile
     ? {
+        tier: 'mobile',
         maxPixelRatio: 1.25,
         maxFramebufferPixels: 1_000_000,
         shadowMapSize: 1024,
@@ -27,6 +30,7 @@ export function detectRenderQuality(): RenderQuality {
         maxBirds: 14,
       }
     : {
+        tier: 'desktop',
         maxPixelRatio: 1.5,
         maxFramebufferPixels: 2_500_000,
         shadowMapSize: 2048,
