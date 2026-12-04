@@ -67,7 +67,12 @@ export function rampLandingClearanceSegments(
   level: LevelDef,
   difficulty: DifficultyDef,
 ): number {
-  const maxSpeed = level.physics.topSpeed * difficulty.speedScale * 1.08
+  // Keep Easy's original landing room so a slower ride doesn't add obstacles.
+  const speedScale =
+    difficulty.id === 'easy'
+      ? Math.max(difficulty.speedScale, 0.62)
+      : difficulty.speedScale
+  const maxSpeed = level.physics.topSpeed * speedScale * 1.08
   const maxFlightSeconds =
     (2 * level.physics.jumpImpulse * RAMP_MAX_LAUNCH_SCALE) /
     level.physics.gravity

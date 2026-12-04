@@ -4,6 +4,7 @@ import { OBSTACLE_HALF_WIDTH } from '../src/game/constants'
 import {
   generateTrack,
   rampLandingClearanceSegments,
+  SEGMENT_LENGTH,
   type Segment,
 } from '../src/game/track'
 import { RUN_FIXTURES } from './fixtures/runs'
@@ -68,6 +69,23 @@ describe('seeded track generation', () => {
     }
   })
 
+  it('leaves time to react between obstacle rows at top speed', () => {
+    for (const { level, difficulty, seed, track } of GENERATED_RUNS) {
+      if (difficulty.id === 'easy') continue
+
+      const maxSpeed = level.physics.topSpeed * difficulty.speedScale * 1.08
+      const minSeconds = difficulty.id === 'medium' ? 1 : 0.6
+      const rows = track.segments.filter((segment) => segment.obstacles.length)
+      for (let i = 1; i < rows.length; i++) {
+        const distance = (rows[i].index - rows[i - 1].index) * SEGMENT_LENGTH
+        expect(
+          distance / maxSpeed,
+          `${level.id}/${difficulty.id}/${seed} segment ${rows[i].index}`,
+        ).toBeGreaterThanOrEqual(minSeconds)
+      }
+    }
+  })
+
   it('keeps every generated ramp and its landing zone free of obstacles', () => {
     for (const { level, difficulty, seed, track } of GENERATED_RUNS) {
       for (const segment of track.segments) {
@@ -91,6 +109,22 @@ describe('seeded track generation', () => {
       expect(
         Math.max(...track.segments.map((segment) => segment.obstacles.length)),
       ).toBe(1)
+    }
+  })
+
+  it('keeps Easy obstacle layouts when slowing the rider below the original pace', () => {
+    for (const { level, difficulty, seed, track } of GENERATED_RUNS) {
+      if (difficulty.id !== 'easy') continue
+
+      const original = generateTrack(
+        level,
+        { ...difficulty, speedScale: 0.62 },
+        seed,
+      )
+      expect(
+        track.segments.map((segment) => segment.obstacles),
+        `${level.id}/easy/${seed}`,
+      ).toEqual(original.segments.map((segment) => segment.obstacles))
     }
   })
 })
