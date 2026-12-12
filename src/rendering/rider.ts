@@ -146,21 +146,28 @@ class Rig {
   readonly root = new THREE.Group()
   readonly materials: Record<Surface, THREE.MeshStandardMaterial>
   private readonly geometries = new Set<THREE.BufferGeometry>()
-  private readonly sphere = this.own(new THREE.SphereGeometry(1, 12, 8))
+  private readonly sphere = this.own(new THREE.SphereGeometry(1, 16, 10))
   private readonly box = this.own(new THREE.BoxGeometry())
-  private readonly cylinder = this.own(new THREE.CylinderGeometry(1, 1, 1, 10))
+  private readonly cylinder = this.own(
+    new THREE.CylinderGeometry(0.87, 1.08, 1, 12),
+  )
   private readonly up = new THREE.Vector3(0, 1, 0)
   private readonly direction = new THREE.Vector3()
 
   constructor(id: LevelId) {
     this.root.name = `${id}-rider`
     const palette: Record<Surface, string> = {
-      shell: id === 'surf' ? '#1e7c87' : '#ee572e',
-      pants: '#23384c',
+      shell:
+        id === 'surf'
+          ? '#18b6c1'
+          : id === 'rollerblade'
+            ? '#ec4266'
+            : '#ff6128',
+      pants: '#334765',
       dark: '#142330',
       skin: '#d79c76',
       snow: '#e8f2ef',
-      accent: '#daff74',
+      accent: id === 'skateboard' ? '#60deff' : '#e0ff59',
       lens: '#7dc8dc',
       metal: '#91a7b6',
     }
@@ -363,6 +370,22 @@ function createAthlete(id: LevelId): RiderRig {
       [0, -0.05, 0.465],
       [0.78, 0.14, 0.08],
     )
+    rig.part(
+      head,
+      'helmet-band',
+      'dark',
+      [0, 0.08, 0.03],
+      [0.56, 0.082, 0.53],
+      true,
+    )
+    rig.part(
+      head,
+      'helmet-stripe',
+      'snow',
+      [0, 0.2, 0.055],
+      [0.09, 0.47, 0.52],
+      true,
+    )
     for (const side of [-1, 1])
       rig.part(
         head,
@@ -443,6 +466,14 @@ function createAthlete(id: LevelId): RiderRig {
       ),
       upperArm: rig.segment(`${side}-upper-arm`, surf ? 'skin' : 'shell'),
       forearm: rig.segment(`${side}-forearm`, surf ? 'skin' : 'shell'),
+      elbow: rig.part(
+        rig.root,
+        'elbow',
+        surf ? 'skin' : 'shell',
+        [0, 0, 0],
+        [0.2, 0.2, 0.2],
+        true,
+      ),
       glove: rig.part(
         rig.root,
         `${side}-hand`,
@@ -453,7 +484,7 @@ function createAthlete(id: LevelId): RiderRig {
       ),
     }
   })
-  const yaw = sideways ? Math.PI / 2 - 0.18 : 0
+  const yaw = sideways ? 1.08 : 0
   torso.rotation.y = yaw
   torso.rotation.order = 'ZXY'
   // Bind boots perpendicular to the deck, with a small outward duck angle.
@@ -474,13 +505,13 @@ function createAthlete(id: LevelId): RiderRig {
     const tuck = motion.air * 0.26
     const crouch =
       landing * 0.55 + tuck + Math.abs(carve) * 0.11 + motion.slopeLoad
-    const pelvisY = (surf ? 1.75 : 1.95) - crouch
+    const pelvisY = (surf ? 1.75 : 1.95) - crouch - s.speed01 * 0.18
     const chestY = pelvisY + 0.57
     const leanX = carve * 0.21
     torso.position.set(leanX, chestY, -0.08)
     torso.rotation.z = -carve * 0.16
-    torso.rotation.x = -0.12 - landing * 0.12
-    head.position.set(leanX - 0.04, chestY + 1.04, -0.15)
+    torso.rotation.x = -0.15 - s.speed01 * 0.18 - landing * 0.12
+    head.position.set(leanX - 0.04, chestY + 1.01, -0.23 - s.speed01 * 0.21)
     // Head has its own heading: the athlete looks over the leading shoulder downhill.
     head.rotation.set(-landing * 0.06, -s.steer * 0.16, -carve * 0.08)
     for (const leg of legs) {
@@ -499,12 +530,12 @@ function createAthlete(id: LevelId): RiderRig {
           side * 0.63,
         )
         elbow.set(
-          leanX - 0.2 - carve * side * 0.08,
+          leanX + side * (surf ? 0.83 : 0.64) - 0.14 - carve * side * 0.08,
           chestY - 0.05 + tuck - carve * side * 0.13,
           -side * 1.03,
         )
         hand.set(
-          -0.52 - carve * 0.18,
+          leanX + side * (surf ? 1.13 : 0.86) - 0.28 - carve * 0.18,
           chestY - 0.38 + tuck - carve * side * 0.22,
           -side * (1.28 + tuck),
         )
@@ -535,6 +566,7 @@ function createAthlete(id: LevelId): RiderRig {
       )
       rig.connect(leg.upperArm, shoulder, elbow, 0.215)
       rig.connect(leg.forearm, elbow, hand, 0.18)
+      leg.elbow.position.copy(elbow)
       leg.glove.position.copy(hand)
     }
   }

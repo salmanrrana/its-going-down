@@ -84,7 +84,9 @@ button:disabled {
   padding: calc(28px + var(--safe-t)) calc(32px + var(--safe-r))
     calc(22px + var(--safe-b)) calc(32px + var(--safe-l));
   overflow-y: auto;
-  background: linear-gradient(90deg, #20283f60, transparent 50%);
+  background:
+    radial-gradient(ellipse 36% 55% at top right, #16234466, transparent),
+    linear-gradient(90deg, #1523418c, transparent 47%);
 }
 .title-block {
   grid-column: 1;
@@ -174,7 +176,9 @@ button:disabled {
   color: var(--paper);
   font-size: 0.8rem;
   font-weight: 900;
-  text-shadow: 1px 1px 2px var(--ink);
+  text-shadow:
+    0 1px 2px var(--ink),
+    0 0 5px #131d36cc;
 }
 .difficulty-grid {
   display: flex;
@@ -204,7 +208,9 @@ button:disabled {
   font-weight: 800;
   line-height: 1.35;
   color: var(--paper);
-  text-shadow: 1px 1px 2px var(--ink);
+  text-shadow:
+    0 1px 2px var(--ink),
+    0 0 5px #131d36cc;
 }
 .btn {
   display: inline-flex;
@@ -256,7 +262,9 @@ button:disabled {
   line-height: 1.55;
   color: var(--paper);
   font-weight: 800;
-  text-shadow: 1px 1px 2px var(--ink);
+  text-shadow:
+    0 1px 2px var(--ink),
+    0 0 5px #131d36cc;
 }
 kbd {
   display: inline-block;
@@ -322,9 +330,8 @@ kbd {
 .card__location {
   grid-column: 2;
   font-size: 0.64rem;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.2;
+  text-wrap: balance;
 }
 .card__badge {
   grid-column: 1 / -1;
@@ -409,7 +416,9 @@ kbd {
   font-size: 0.65rem;
   font-weight: 900;
   color: var(--paper);
-  text-shadow: 1px 1px 2px var(--ink);
+  text-shadow:
+    0 1px 2px var(--ink),
+    0 0 5px #131d36cc;
 }
 .hud__lives {
   display: flex;
@@ -624,7 +633,9 @@ kbd {
     grid-template-rows: auto minmax(100px, 1fr) auto auto;
     gap: 14px;
     padding: calc(20px + var(--safe-t)) 16px calc(16px + var(--safe-b));
-    background: linear-gradient(0deg, #20283fdd, transparent 55%);
+    background:
+      linear-gradient(180deg, #19233e55, transparent 40%),
+      linear-gradient(0deg, #20283fdd, transparent 55%);
   }
   .title-block {
     grid-row: 1;

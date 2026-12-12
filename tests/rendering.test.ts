@@ -81,6 +81,8 @@ describe('authored console meshes', () => {
       const kinds = new Set<ModelKind>([
         ...level.scenery,
         ...level.obstacles,
+        'distantPine',
+        'distantBuilding',
         'coin',
         'ramp',
         'gate',

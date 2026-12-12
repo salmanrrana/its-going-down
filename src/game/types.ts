@@ -18,10 +18,10 @@ export interface Palette {
   /** Far mountain / skyline silhouettes, back to front. */
   ridgeFar: string
   ridgeNear: string
-  /** The two alternating ground bands either side of the run. */
+  /** Ground colour variations either side of the run. */
   groundA: string
   groundB: string
-  /** The two alternating surface bands of the run itself. */
+  /** Colours blended across the rideable surface. */
   laneA: string
   laneB: string
   /** Edge rumble strips. */
@@ -77,7 +77,14 @@ export type SceneryKind =
   | 'streetlight'
   | 'rock'
   | 'buoy'
-  | 'cactus'
+  | 'scrub'
+  | 'outcrop'
+  | 'canopy'
+  | 'poplar'
+  | 'barrier'
+  | 'chalet'
+  | 'sail'
+  | 'grandstand'
   | 'flag'
   | 'reed'
 
@@ -114,7 +121,7 @@ export interface LevelDef {
   hilliness: number
   /** Multiplier on how many ramps appear. */
   rampRate: number
-  /** Whether the surface renders with water-style animated bands. */
+  /** Whether the rider floats on animated water. */
   water: boolean
 }
 

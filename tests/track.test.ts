@@ -71,10 +71,8 @@ describe('seeded track generation', () => {
 
   it('leaves time to react between obstacle rows at top speed', () => {
     for (const { level, difficulty, seed, track } of GENERATED_RUNS) {
-      if (difficulty.id === 'easy') continue
-
       const maxSpeed = level.physics.topSpeed * difficulty.speedScale * 1.08
-      const minSeconds = difficulty.id === 'medium' ? 1 : 0.6
+      const minSeconds = { easy: 3, medium: 1.45, hard: 0.9 }[difficulty.id]
       const rows = track.segments.filter((segment) => segment.obstacles.length)
       for (let i = 1; i < rows.length; i++) {
         const distance = (rows[i].index - rows[i - 1].index) * SEGMENT_LENGTH
@@ -103,12 +101,14 @@ describe('seeded track generation', () => {
     }
   })
 
-  it('limits every Easy obstacle cluster to one hazard', () => {
+  it('keeps hazards single except for pairs on Hard', () => {
     for (const { difficulty, track } of GENERATED_RUNS) {
-      if (difficulty.id !== 'easy') continue
-      expect(
-        Math.max(...track.segments.map((segment) => segment.obstacles.length)),
-      ).toBe(1)
+      const limit = difficulty.id === 'hard' ? 2 : 1
+      const largest = Math.max(
+        ...track.segments.map((segment) => segment.obstacles.length),
+      )
+      expect(largest).toBeGreaterThan(0)
+      expect(largest).toBeLessThanOrEqual(limit)
     }
   })
 

@@ -72,7 +72,7 @@ export function getChaseCameraPose({
   )
   const distance = clamp(
     halfWidth / Math.tan(halfAngle) - 36,
-    portrait ? 37 : 24,
+    portrait ? 37 : 21,
     50,
   )
   // Frame farther down-course, but guarantee clearance in the nearer reaction zone.
@@ -113,7 +113,7 @@ export function getChaseCameraPose({
     y: hazardRow.y + 1.8,
     z: hazardRow.z,
   }
-  const baseHeight = (portrait ? 17 : 12) + playerY * 0.4
+  const baseHeight = (portrait ? 17 : 10) + playerY * 0.4
   // Smoothing may spend the extra framing margin, but must never hide the rider or hazard.
   const minimumHeight = Math.max(
     requiredCameraHeight(distance, rider, points, 0.2),

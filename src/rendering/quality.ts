@@ -21,7 +21,7 @@ export function detectRenderQuality(): RenderQuality {
   return mobile
     ? {
         tier: 'mobile',
-        maxPixelRatio: 1.25,
+        maxPixelRatio: 1.5,
         maxFramebufferPixels: 1_000_000,
         shadowMapSize: 1024,
         snowflakeCount: 260,

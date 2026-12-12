@@ -131,8 +131,10 @@ font includes its SIL Open Font License.
   airtime and landings shape the sound. Audio starts on the first tap; mute and
   pause silence the appropriate layers.
 - **Track generation** — seeded, deterministic value noise with zero-meaned
-  tables. Obstacles are placed with a lane model that guarantees a clear gap on
-  every cluster, so no course is ever impossible.
+  tables. Easy and Medium put one obstacle per row. Hard occasionally pairs two
+  across five lanes. Rows have variable spacing, with the approach to each ramp
+  and the landing area kept clear. Medium allows up to three other riders on
+  the course at once and Hard allows up to five.
 - **Physics** — per-sport tuning of grip, steering rate, centrifugal pull,
   gravity and jump impulse. Lateral velocity bleeds off exponentially, which is
   what separates the kart's bite from the boat's slide. On the river and the

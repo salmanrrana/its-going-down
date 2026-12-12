@@ -13,15 +13,14 @@ type Triple = [number, number, number]
 export type ModelKind =
   | SceneryKind
   | ObstacleKind
+  | 'distantPine'
+  | 'distantBuilding'
   | 'coin'
   | 'ramp'
   | 'gate'
   | 'mountain'
   | 'cloud'
   | 'bridge'
-  | 'chalet'
-  | 'grandstand'
-  | 'sail'
   | 'wake'
 
 /** Authored, vertex-painted meshes shared by instanced scenery and vehicles. */
@@ -81,35 +80,94 @@ const WHITE = '#fff5de'
 const RED = '#f54e36'
 const GOLD = '#ffd75a'
 
-function pine(m: Model, snow: boolean): void {
-  m.add(new THREE.CylinderGeometry(0.2, 0.42, 7, 7), '#654653', [0, 3.5, 0])
-  for (let i = 0; i < 5; i++) {
-    const size = 3.15 - i * 0.54
-    m.cone(
-      i % 2 ? '#244f54' : '#306963',
-      [0, 2.6 + i * 1.3, 0],
-      [size, 3.1, size],
-    )
-    if (snow) {
+/** Forked boughs alternate around the trunk. Snow rests on the upper faces. */
+function pine(m: Model, snow: boolean, distant: boolean): void {
+  m.add(new THREE.CylinderGeometry(0.12, 0.4, 9.5, 7), '#553d32', [0, 3.9, 0])
+  for (let i = 0; i < 7; i++) {
+    const radius = 2.85 - i * 0.36
+    const y = 1.95 + i * 1.18
+    m.cone('#18443e', [0, y + 0.55, 0], [radius * 0.8, 3.4, radius * 0.8], 7)
+    if (distant) {
       m.cone(
-        '#f0f6ff',
-        [0.08, 3.08 + i * 1.3, 0],
-        [size * 0.91, 2.35, size * 0.91],
+        '#c5dcee',
+        [0, y + 1.04, 0],
+        [radius * 0.76, 2.48, radius * 0.76],
+        7,
       )
-      // Drooping snow pillows interrupt the tier silhouette and catch afternoon light.
-      for (let branch = 0; branch < 3; branch++) {
-        const angle = (branch * Math.PI * 2) / 3 + i * 0.75
-        m.rock(
-          '#d9e8f7',
-          [
-            Math.cos(angle) * size * 0.65,
-            2.05 + i * 1.3,
-            Math.sin(angle) * size * 0.65,
-          ],
-          [size * 0.42, 0.2, size * 0.33],
+      continue
+    }
+    for (let j = 0; j < 7; j++) {
+      const a = i * 2.41 + (j * Math.PI * 2) / 7
+      const span = radius * (0.94 + Math.sin(a * 9) * 0.12)
+      const x = Math.sin(a) * span * 0.58
+      const z = Math.cos(a) * span * 0.58
+      const branch = (tint: string, rise: number, thickness: number) => {
+        const bough = new THREE.ConeGeometry(1, 1, 5, 1, true)
+        bough.scale(span * 0.41, span * 1.36, thickness)
+        bough.rotateX(2.04).rotateY(a)
+        m.add(bough, tint, [x, y + rise + Math.cos(a * 4) * 0.19, z])
+      }
+      branch(j % 2 ? '#236057' : '#17473f', 0, 0.53)
+      if (snow) branch(j % 3 ? '#f3f8ff' : '#c8ddec', 0.32, 0.46)
+    }
+  }
+  if (snow) m.cone('#eef8ff', [0, 9.95, 0], [0.61, 2.15, 0.61])
+}
+
+/** The folded centre ribs give each drooping frond a lit and shaded side. */
+function palm(m: Model, compact: boolean): void {
+  const segments = compact ? 4 : 6
+  m.add(
+    new THREE.CylinderGeometry(0.22, 0.48, 9.6, 8),
+    '#94704b',
+    [-0.35, 4.1, 0],
+    [1, 1, 1],
+    [0, 0, 0.085],
+  )
+  for (let i = 0; i < (compact ? 9 : 13); i++) {
+    const a = i * 2.4
+    const span = 4.7 - (i % 4) * 0.53
+    const rise = 1.25 + (i % 4) * 0.47
+    const vertices: number[] = []
+    const point = (t: number, side: number): Triple => {
+      const w = Math.sin(t * Math.PI) * 0.66 * side
+      return [
+        -0.74 + Math.sin(a) * t * span + Math.cos(a) * w,
+        8.8 + t * (rise * 3.1 - 5.8 * t) - Math.abs(w) * 0.62,
+        Math.cos(a) * t * span - Math.sin(a) * w,
+      ]
+    }
+    for (let j = 0; j < segments; j++) {
+      const t = j / segments
+      for (const side of [-1, 1]) {
+        const a = point(t, 0),
+          b = point(t + 1 / segments, 0)
+        const c = point(t + 0.06, side),
+          d = point(Math.min(1, t + 1.02 / segments), side)
+        // Both sides are visible when passing under the canopy.
+        vertices.push(
+          ...a,
+          ...b,
+          ...c,
+          ...c,
+          ...b,
+          ...d,
+          ...c,
+          ...b,
+          ...a,
+          ...d,
+          ...b,
+          ...c,
         )
       }
     }
+    const frond = new THREE.BufferGeometry()
+    frond.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(vertices, 3),
+    )
+    frond.computeVertexNormals()
+    m.add(frond, ['#44883b', '#217058', '#73a744', '#256446'][i % 4], [0, 0, 0])
   }
 }
 
@@ -164,8 +222,27 @@ function vehicle(m: Model, kart = false, color = RED): void {
       )
     }
     m.box(WHITE, [0, 1.4, 1.6], [3.7, 0.15, 0.5])
+    m.add(new THREE.CylinderGeometry(0.61, 0.61, 0.14, 16), INK, [0, 2.65, 0.1])
+    for (const side of [-1, 1]) {
+      m.box(INK, [side * 1.76, 1.47, 1.6], [0.12, 0.38, 0.64])
+      m.box('#596879', [side * 0.82, 0.95, 1.71], [0.7, 0.5, 0.25])
+      for (const y of [0.8, 0.93, 1.06])
+        m.box(INK, [side * 0.82, y, 1.85], [0.68, 0.06, 0.05])
+    }
+    m.box('#ff3e20', [0, 0.89, 1.76], [0.44, 0.29, 0.12])
   } else {
-    m.box('#92c4cf', [0, 1.95, 0.25], [2.3, 1.2, 2.55], [-0.08, 0, 0])
+    m.box('#23445b', [0, 1.95, 0.25], [2.3, 1.2, 2.55], [-0.08, 0, 0])
+    m.box('#3d6077', [0, 2.04, 1.61], [2.17, 0.89, 0.1], [-0.35, 0, 0])
+    m.box(INK, [0, 2.36, 2.32], [3.1, 0.13, 0.57], [0.12, 0, 0])
+    m.box(INK, [0, 0.66, 2.65], [2.9, 0.35, 0.29])
+    for (const side of [-1, 1]) {
+      m.box(INK, [side * 1.06, 1.93, 2.29], [0.11, 0.93, 0.22])
+      m.box(color, [side * 1.16, 2.04, 1.52], [0.18, 1.11, 0.2], [-0.29, 0, 0])
+      m.box(WHITE, [side * 0.36, 2.636, 0.35], [0.28, 0.024, 2.1])
+      m.box(INK, [side * 1.39, 0.52, 2.13], [0.62, 0.94, 0.14])
+      m.box('#ff4126', [side * 1.02, 1.19, 2.78], [0.69, 0.31, 0.12])
+      m.box('#ffcf55', [side * 1.22, 1.19, 2.85], [0.16, 0.27, 0.05])
+    }
     m.box(color, [0, 2.55, 0.35], [2.45, 0.15, 2.1])
     m.box(color, [0, 1.95, 0.4], [2.4, 1.3, 0.17])
     m.box('#375c70', [0, 2.04, -1.035], [2.08, 0.78, 0.045])
@@ -256,6 +333,18 @@ export function createRider(id: LevelId): THREE.BufferGeometry {
     m.box('#88dee2', [0, 1.26, -0.82], [2.08, 0.73, 0.14], [-0.35, 0, 0])
     m.box(RED, [0, 1.32, 0.32], [0.85, 0.88, 0.68])
     m.rock(GOLD, [0, 2.06, 0.26], [0.48, 0.48, 0.48])
+    m.add(
+      new THREE.CylinderGeometry(0.48, 0.48, 0.11, 16),
+      INK,
+      [0, 2.07, 0.26],
+    )
+    m.box(INK, [0, 1.14, 0.76], [1.05, 0.63, 0.27])
+    m.box('#40536a', [0, 0.83, 1.94], [0.66, 0.34, 0.55])
+    for (const side of [-1, 1]) {
+      m.box(WHITE, [side * 0.96, 0.88, 0.26], [0.18, 0.12, 2.51])
+      m.box(RED, [side * 0.55, 1.35, -0.05], [0.26, 0.28, 0.7], [0.22, 0, 0])
+      m.box(WHITE, [side * 0.26, 1.36, 0.66], [0.13, 0.74, 0.08])
+    }
     m.box(INK, [0, 0.43, 1.98], [0.64, 1.02, 0.47])
     return m.finish()
   }
@@ -343,28 +432,19 @@ export function vehicleColorSetter(
 export function createProp(
   kind: ModelKind,
   level: LevelDef,
+  compact = false,
 ): THREE.BufferGeometry {
   const m = new Model()
   const snow = level.id === 'snowboard'
   switch (kind) {
+    case 'distantPine':
     case 'pine':
     case 'tree':
-      pine(m, snow)
+      pine(m, snow, kind === 'distantPine')
       break
-    case 'palm': {
-      m.box('#92744f', [0, 4, 0], [0.65, 8, 0.75], [0, 0, 0.1])
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI) / 3
-        m.add(
-          new THREE.ConeGeometry(1, 1, 3),
-          i % 2 ? '#4c9d65' : '#24765f',
-          [Math.cos(a) * 2, 8, Math.sin(a) * 2],
-          [1.25, 4.9, 0.55],
-          [Math.cos(a) * 1.1, 0, -Math.sin(a) * 1.1],
-        )
-      }
+    case 'palm':
+      palm(m, compact)
       break
-    }
     case 'rock':
       m.rock(snow ? '#6c82a6' : '#9d7d73', [0, 1, 0], [2.05, 1.5, 1.5])
       m.rock(snow ? '#536a83' : '#786458', [-0.95, 0.4, 0.3], [1.1, 0.6, 1.3])
@@ -373,34 +453,164 @@ export function createProp(
         m.rock('#d8e7f4', [0.7, 1.22, 0.75], [0.9, 0.45, 0.6])
       }
       break
+    case 'distantBuilding':
     case 'building': {
       const coastal = level.id === 'rollerblade'
-      m.box(coastal ? '#e8b483' : '#bc8f9b', [0, 5, 0], [7, 10, 6])
-      m.box(coastal ? '#f6d7a5' : '#e7c9c6', [0, 9.8, 0], [7.5, 0.45, 6.5])
-      m.cone('#9e5160', [0, 11, 0], [5.7, 2, 5], 4)
-      for (const side of [-1, 1])
-        for (let y = 2; y < 9; y += 2.5)
-          for (const z of [-1.7, 1.7]) {
-            m.box('#35445c', [side * 3.52, y, z], [0.08, 1.4, 1.2])
-            m.box(WHITE, [side * 3.6, y - 0.8, z], [0.3, 0.15, 1.5])
+      const trim = '#fff3d8'
+      m.box(coastal ? '#ffd9ac' : '#ffefdf', [0, 4.4, 0], [7, 12.8, 6])
+      m.box('#958676', [0, -0.36, 0], [7.2, 1.6, 6.25])
+      m.box(trim, [0, 10.75, 0], [7.6, 0.56, 6.55])
+      m.box('#7b5648', [0, 11.08, 0], [7.45, 0.18, 6.45])
+      m.box('#ad6955', [1.9, 11.6, -1.7], [0.82, 1.5, 0.94])
+      if (!coastal) {
+        for (const side of [-1, 1])
+          m.box(
+            '#685358',
+            [side * 1.84, 12, 0],
+            [4.25, 0.32, 6.45],
+            [0, 0, -side * 0.49],
+          )
+        m.box('#e9cbbb', [0, 11.83, 0], [3.7, 1.52, 6])
+      }
+      const distant = kind === 'distantBuilding'
+      for (const y of [1.98, 5.35, 8.75]) {
+        m.box(trim, [0, y - 1.45, 0], [7.38, 0.16, 6.3])
+        // Flat window panes avoid hidden faces inside the walls.
+        for (const x of [-2.15, 0, 2.15]) {
+          m.add(
+            new THREE.PlaneGeometry(1.24, 1.98),
+            x === 0 && y === 5.35 ? '#ffbc61' : '#345064',
+            [x, y, 3.07],
+          )
+          if (distant) continue
+          m.add(new THREE.PlaneGeometry(1.28, 0.1), trim, [x, y + 0.22, 3.11])
+          m.box(trim, [x, y - 1.06, 3.2], [1.72, 0.19, 0.44])
+        }
+        for (const side of [-1, 1]) {
+          const yaw: Triple = [0, (side * Math.PI) / 2, 0]
+          for (const z of [-1.71, 0, 1.71]) {
+            m.add(
+              new THREE.PlaneGeometry(1.19, 1.98),
+              z === 0 && y === 8.75 ? GOLD : '#284054',
+              [side * 3.56, y, z],
+              [1, 1, 1],
+              yaw,
+            )
+            if (!distant)
+              m.add(
+                new THREE.PlaneGeometry(1.2, 0.1),
+                trim,
+                [side * 3.62, y + 0.21, z],
+                [1, 1, 1],
+                yaw,
+              )
           }
+          if (distant) continue
+          m.box(trim, [side * 3.96, y - 1.21, 0], [1, 0.18, 5.65])
+          m.box(INK, [side * 4.42, y - 0.34, 0], [0.09, 0.08, 5.58])
+          for (let i = -3; i <= 3; i++)
+            m.add(
+              new THREE.PlaneGeometry(0.075, 0.94),
+              INK,
+              [side * 4.42, y - 0.8, i * 0.88],
+              [1, 1, 1],
+              yaw,
+            )
+          if (y === 1.98)
+            m.box(
+              coastal ? '#df5442' : '#31655c',
+              [side * 4.11, 3.26, 0],
+              [1.72, 0.14, 5.76],
+              [0, 0, -side * 0.35],
+            )
+        }
+      }
       break
     }
     case 'streetlight':
-      m.box(INK, [0, 3.4, 0], [0.18, 6.8, 0.18])
-      m.box(INK, [0.7, 6.8, 0], [1.6, 0.15, 0.18])
-      m.box(GOLD, [1.35, 6.65, 0], [0.7, 0.25, 0.5])
+      m.add(
+        new THREE.CylinderGeometry(0.09, 0.18, 8.4, 8),
+        '#314054',
+        [0, 3.96, 0],
+      )
+      m.add(new THREE.CylinderGeometry(0.23, 0.35, 1.6, 8), INK, [0, 0.7, 0])
+      m.box(INK, [1.1, 8.28, 0], [2.38, 0.13, 0.17], [0, 0, 0.21])
+      m.rock(INK, [2.34, 8.46, 0], [0.78, 0.22, 0.45])
+      m.rock('#ffda87', [2.34, 8.34, 0], [0.6, 0.16, 0.32])
       break
     case 'flag':
       m.box('#505d79', [0, 2.7, 0], [0.14, 5.4, 0.14])
       m.box(RED, [0.75, 4.6, 0], [1.5, 0.85, 0.08])
       m.box(WHITE, [0.75, 4.6, 0.05], [0.35, 0.85, 0.04])
       break
-    case 'cactus':
-      m.box('#4a8669', [0, 2.6, 0], [0.8, 5.2, 0.8])
-      for (const s of [-1, 1]) {
-        m.box('#4a8669', [s * 0.8, 2.6 + s * 0.5, 0], [1.4, 0.6, 0.7])
-        m.box('#4a8669', [s * 1.35, 3.25 + s * 0.5, 0], [0.6, 1.8, 0.6])
+    case 'scrub':
+      for (let i = 0; i < 14; i++) {
+        const a = i * 2.4
+        const leaf = new THREE.ConeGeometry(0.26, 1.6 + Math.sin(a) * 0.6, 4)
+        leaf.rotateX(i * 0.1).rotateY(a)
+        m.add(leaf, i % 2 ? '#86934a' : '#526f42', [
+          Math.sin(a) * 0.55,
+          0.51,
+          Math.cos(a) * 0.55,
+        ])
+      }
+      break
+    case 'outcrop':
+      for (let i = 0; i < 5; i++) {
+        const radius = 10.4 - i * 1.28
+        m.add(
+          new THREE.CylinderGeometry(radius * 0.91, radius, 3.9, 8),
+          ['#984d33', '#bb6943', '#a95238', '#ca7948', '#e2975b'][i],
+          [i * 0.83, i * 3.13, 0],
+          [1.15, 1, 0.84],
+          [0.04, i * 0.11, -0.08],
+        )
+      }
+      m.rock('#b86d48', [-6.7, 1.4, 6.2], [6, 4, 4.8])
+      m.rock('#e09962', [5.6, 0.5, 7.5], [4.8, 2.9, 3.4])
+      break
+    case 'poplar':
+      m.add(new THREE.CylinderGeometry(0.1, 0.39, 8, 6), '#61432d', [0, 3, 0])
+      for (let i = 0; i < 3; i++)
+        m.rock(
+          ['#235333', '#386c32', '#648739'][i],
+          [Math.sin(i * 3.6) * 0.73, 5.5 + i * 2.84, 0],
+          [2.32 - i * 0.32, 4.31, 2.18 - i * 0.29],
+        )
+      break
+    case 'barrier':
+      for (const z of [-4.5, 0, 4.5])
+        m.box('#596469', [0, 0.6, z], [0.22, 2.18, 0.22])
+      for (const y of [0.48, 0.99, 1.5])
+        m.box('#dae0dc', [0, y, 0], [0.42, 0.46, 9.76])
+      break
+    case 'canopy':
+      m.add(
+        new THREE.CylinderGeometry(0.27, 0.68, 9, 7),
+        '#5c422e',
+        [0, 3.4, 0],
+      )
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.4
+        const span = i < 4 ? 2.7 : 4.5
+        m.add(
+          new THREE.IcosahedronGeometry(1, compact ? 0 : 1),
+          [
+            '#286548',
+            '#417e39',
+            '#164e37',
+            '#619744',
+            '#184833',
+            '#256b36',
+            '#487b2d',
+          ][i],
+          [
+            Math.sin(a) * span,
+            i < 4 ? 9 + Math.cos(a) * 2 : 1.4,
+            Math.cos(a) * span,
+          ],
+          [4.8, i < 4 ? 4.35 : 2.98, 4.6],
+        )
       }
       break
     case 'reed':
@@ -412,7 +622,6 @@ export function createProp(
           3,
         )
       break
-    case 'cone':
     case 'buoy':
       if (level.id === 'boat') {
         // River markers stand on the bank beside the navigable water.
@@ -433,12 +642,32 @@ export function createProp(
         )
         break
       }
+      m.rock('#ff582c', [0, 0.48, 0], [0.86, 0.92, 0.86])
+      m.add(
+        new THREE.CylinderGeometry(0.84, 0.89, 0.22, 14),
+        WHITE,
+        [0, 0.73, 0],
+      )
+      m.add(new THREE.TorusGeometry(0.19, 0.05, 6, 12), INK, [0, 1.43, 0])
+      break
+    case 'cone':
       m.box(INK, [0, 0.15, 0], [2.2, 0.3, 2.2])
       m.cone(RED, [0, 1.2, 0], [1, 2.3, 1])
       m.cone(WHITE, [0, 1.65, 0], [0.6, 0.8, 0.6])
       break
-    case 'barrel':
     case 'hydrant':
+      m.add(new THREE.CylinderGeometry(0.6, 0.72, 2.16, 12), RED, [0, 1.08, 0])
+      m.rock(RED, [0, 2.26, 0], [0.72, 0.48, 0.72])
+      m.add(new THREE.CylinderGeometry(0.81, 0.81, 0.17, 12), INK, [0, 2.09, 0])
+      m.add(
+        new THREE.CylinderGeometry(0.36, 0.36, 2.2, 10),
+        RED,
+        [0, 1.33, 0],
+        [1, 1, 1],
+        [0, 0, Math.PI / 2],
+      )
+      break
+    case 'barrel':
       m.add(new THREE.CylinderGeometry(1, 1, 2, 16), RED, [0, 1, 0])
       for (const y of [0.3, 1.7])
         m.add(new THREE.CylinderGeometry(1.05, 1.05, 0.18, 16), INK, [0, y, 0])
@@ -470,13 +699,25 @@ export function createProp(
       break
     case 'coin':
       m.add(
-        new THREE.CylinderGeometry(0.65, 0.65, 0.18, 8),
+        new THREE.CylinderGeometry(0.65, 0.65, 0.18, 20),
         GOLD,
         [0, 0, 0],
         [1, 1, 1],
         [Math.PI / 2, 0, 0],
       )
-      m.box('#fff2b4', [0, 0, 0.11], [0.15, 0.7, 0.03])
+      for (const side of [-1, 1]) {
+        m.add(new THREE.TorusGeometry(0.55, 0.057, 4, 20), '#fff4ae', [
+          0,
+          0,
+          side * 0.1,
+        ])
+        m.box(
+          '#fffae1',
+          [0, 0, side * 0.11],
+          [0.37, 0.37, 0.05],
+          [0, 0, Math.PI / 4],
+        )
+      }
       break
     case 'ramp': {
       const g = new THREE.BufferGeometry()
@@ -489,8 +730,22 @@ export function createProp(
       )
       g.computeVertexNormals()
       m.add(g, GOLD, [0, 0.04, 0])
-      for (const x of [-0.65, 0, 0.65])
-        m.box(INK, [x, 0.81, 0.45], [0.11, 0.07, 2.9], [Math.atan(0.5), 0, 0])
+      m.box(INK, [0, 0.69, -0.97], [2, 1.44, 0.11])
+      for (const side of [-1, 1]) {
+        m.box(
+          INK,
+          [side * 0.91, 0.81, 0.45],
+          [0.1, 0.07, 3.27],
+          [Math.atan(0.5), 0, 0],
+        )
+        for (const z of [-0.23, 0.84])
+          m.box(
+            INK,
+            [side * 0.28, 1.09 - z * 0.5, z],
+            [0.74, 0.068, 0.32],
+            [Math.atan(0.5), -side * 0.6, 0],
+          )
+      }
       break
     }
     case 'gate':
@@ -544,7 +799,24 @@ export function createProp(
     }
     case 'chalet':
       m.box('#8b5050', [0, 2.2, 0], [6, 4.4, 5])
-      m.cone('#ecf2ff', [0, 5.2, 0], [5.1, 3.1, 4.5], 4)
+      m.box('#534039', [0, -0.42, 0], [6.1, 1.1, 5.1])
+      for (const side of [-1, 1]) {
+        m.box(
+          '#4c342b',
+          [side * 1.82, 5.04, 0],
+          [4.5, 0.24, 6.25],
+          [0, 0, -side * 0.55],
+        )
+        m.box(
+          '#ecf2ff',
+          [side * 1.82, 5.38, 0],
+          [4.55, 0.52, 6.31],
+          [0, 0, -side * 0.55],
+        )
+        m.box('#ffca5c', [side * 3.01, 2.37, 0], [0.1, 1.62, 2.56])
+      }
+      for (let i = 0; i < 5; i++)
+        m.box('#824939', [0, 4.59 + i * 0.38, 0], [5.81 - i * 1.1, 0.39, 5])
       for (let y = 0.5; y < 4.3; y += 0.55)
         m.box('#683f40', [0, y, 2.54], [6.04, 0.055, 0.035])
       for (const x of [-1.7, 1.7]) {
@@ -570,10 +842,12 @@ export function createProp(
       m.box('#7e6579', [0, 5, 0], [65, 1.2, 5])
       break
     case 'grandstand':
+      m.box('#767678', [0, -0.84, -2], [17.92, 2.24, 5.84])
       for (let i = 0; i < 5; i++) {
         m.box(i % 2 ? '#c7554b' : '#d6d6c5', [0, 0.8 + i, -i], [18, 1.6, 2])
         for (let j = 0; j < 12; j++)
-          m.rock(
+          m.add(
+            new THREE.IcosahedronGeometry(1, 0),
             j % 2 ? '#ffdc75' : '#468eaf',
             [(j - 5.5) * 1.3, 1.9 + i, -i],
             [0.3, 0.45, 0.3],
@@ -581,11 +855,27 @@ export function createProp(
       }
       for (const x of [-8.5, 8.5]) m.box(INK, [x, 5, -2], [0.2, 10, 0.2])
       m.box('#e9dcc6', [0, 10, -2], [20, 0.4, 8])
+      m.box('#315570', [0, 9.68, 1.93], [20, 0.62, 0.19])
+      for (const x of [-8.5, 0, 8.5])
+        m.box(INK, [x, 9.18, -0.55], [0.15, 0.16, 4.7], [-0.33, 0, 0])
       break
     case 'sail':
       m.rock(WHITE, [0, 0, 0], [2, 0.8, 5])
       m.box(INK, [0, 5, 0], [0.12, 10, 0.12])
-      m.add(new THREE.ConeGeometry(1, 1, 3), WHITE, [0, 5.4, 0], [3.4, 8, 0.1])
+      m.add(
+        new THREE.CylinderGeometry(0.08, 1, 8.2, 4),
+        WHITE,
+        [0, 5.47, -1.67],
+        [0.31, 1, 1.69],
+        [-0.35, 0, 0],
+      )
+      m.add(
+        new THREE.CylinderGeometry(0.08, 1, 6.8, 4),
+        '#ff9059',
+        [0, 4.23, 1.27],
+        [0.24, 1, 1.49],
+        [0.29, 0, 0],
+      )
       break
     case 'wake':
       m.box('#edf9ee', [-1.4, 0, 0], [0.3, 0.04, 1.8], [0, -0.2, 0])
