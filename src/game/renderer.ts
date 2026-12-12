@@ -24,6 +24,7 @@ import {
   VISIBLE_SEGMENTS,
   type CoursePoint,
 } from '../rendering/course'
+import { createNoiseTexture } from '../rendering/noise'
 import { Environment } from '../rendering/environment'
 import {
   detectRenderQuality,
@@ -33,12 +34,21 @@ import { SurfaceMaterial } from '../rendering/surface-material'
 import { SpraySystem } from '../rendering/spray'
 import { TrafficVisuals } from '../rendering/traffic'
 import { WeatherSystem } from '../rendering/weather'
-import { SEGMENT_LENGTH } from './track'
+import { SEGMENT_LENGTH, type Segment } from './track'
 export { PLAYER_HALF_WIDTH } from './constants'
 
 const ROWS = VISIBLE_SEGMENTS + REAR_SEGMENTS
-const TERRAIN_VERTICES = ROWS * (CROSS_SECTION.length - 1) * 6
+const TERRAIN_VERTICES = (ROWS + 1) * CROSS_SECTION.length
 const PROP_CAPACITY = 180
+const HOUSE_TINTS = [
+  '#ffd5bb',
+  '#afe3eb',
+  '#ff9a88',
+  '#f6c7da',
+  '#ffe189',
+  '#a3cdb7',
+  '#fff9ed',
+].map((tint) => new THREE.Color(tint))
 
 /** Keep rendered motion in step with the simulation's full catch-up window. */
 export function renderMotionDelta(elapsed: number): number {
@@ -57,14 +67,12 @@ export class Renderer implements GameView {
     metalness: 0.015,
   })
   private readonly quality = detectRenderQuality()
-  private readonly surface = new SurfaceMaterial()
-  private readonly environment = new Environment(this.quality)
+  private readonly noise = createNoiseTexture()
+  private readonly surface = new SurfaceMaterial(this.noise)
+  private readonly environment = new Environment(this.quality, this.noise)
   private readonly weather: WeatherSystem
   private readonly terrainGeometry = new THREE.BufferGeometry()
-  private readonly heights = new Float32Array((ROWS + 1) * CROSS_SECTION.length)
   private readonly positions = new Float32Array(TERRAIN_VERTICES * 3)
-  private readonly colors = new Float32Array(TERRAIN_VERTICES * 3)
-  private readonly normals = new Float32Array(TERRAIN_VERTICES * 3)
   private readonly surfaceCoords = new Float32Array(TERRAIN_VERTICES * 2)
   private readonly road: THREE.Mesh<
     THREE.BufferGeometry,
@@ -74,8 +82,6 @@ export class Renderer implements GameView {
   private readonly points: CoursePoint[] = []
   private readonly transform = new THREE.Object3D()
   private readonly cameraTarget = new THREE.Vector3()
-  private readonly color = new THREE.Color()
-  private readonly colorB = new THREE.Color()
   private readonly spray = new SpraySystem(this.quality)
   private readonly traffic = new TrafficVisuals(
     this.scene,
@@ -115,23 +121,22 @@ export class Renderer implements GameView {
       ),
     )
     this.terrainGeometry.setAttribute(
-      'color',
-      new THREE.BufferAttribute(this.colors, 3).setUsage(
-        THREE.DynamicDrawUsage,
-      ),
-    )
-    this.terrainGeometry.setAttribute(
-      'normal',
-      new THREE.BufferAttribute(this.normals, 3).setUsage(
-        THREE.DynamicDrawUsage,
-      ),
-    )
-    this.terrainGeometry.setAttribute(
-      'aSurfaceCoord',
+      'uv',
       new THREE.BufferAttribute(this.surfaceCoords, 2).setUsage(
         THREE.DynamicDrawUsage,
       ),
     )
+    // Match surfaceHeight's diagonal. Shared vertices keep lighting smooth across rows.
+    const columns = CROSS_SECTION.length
+    const indices: number[] = []
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < columns - 1; col++) {
+        const a = row * columns + col
+        const b = a + columns
+        indices.push(a, a + 1, b, b, a + 1, b + 1)
+      }
+    }
+    this.terrainGeometry.setIndex(indices)
     this.road = new THREE.Mesh(this.terrainGeometry, this.surface.material)
     this.road.frustumCulled = false
     this.road.receiveShadow = true
@@ -192,7 +197,7 @@ export class Renderer implements GameView {
     this.cameraReady = false
     this.level = level
     this.scene.background = new THREE.Color(level.palette.skyBottom)
-    this.scene.fog = new THREE.Fog(level.palette.fog, 105, 340)
+    this.scene.fog = new THREE.Fog(level.palette.fog, 56, 278)
     this.environment.configure(level)
     this.surface.configure(level)
     this.weather.configure(level)
@@ -202,23 +207,21 @@ export class Renderer implements GameView {
     const kinds = new Set<ModelKind>([
       ...level.scenery,
       ...level.obstacles,
-      'flag',
       'coin',
       'ramp',
       'gate',
-      'chalet',
-      'grandstand',
-      'sail',
     ])
+    if (kinds.has('building')) kinds.add('distantBuilding')
+    if (kinds.has('pine')) kinds.add('distantPine')
     for (const kind of kinds) {
       const pool = new THREE.InstancedMesh(
-        createProp(kind, level),
+        createProp(kind, level, this.quality.tier === 'mobile'),
         this.material,
         PROP_CAPACITY,
       )
       pool.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       pool.frustumCulled = false
-      pool.castShadow = true
+      pool.castShadow = kind !== 'distantBuilding' && kind !== 'distantPine'
       pool.receiveShadow = true
       pool.count = 0
       this.pools.set(kind, pool)
@@ -235,133 +238,118 @@ export class Renderer implements GameView {
     sy = sx,
     sz = sx,
     yaw = 0,
+    pitch = 0,
+    tint?: THREE.Color,
   ): void {
     const pool = this.pools.get(kind)
     if (!pool || pool.count >= PROP_CAPACITY) return
     this.transform.position.set(x, y, z)
-    this.transform.rotation.set(0, yaw, 0)
+    this.transform.rotation.set(pitch, yaw, 0, 'YXZ')
     this.transform.scale.set(sx, sy, sz)
     this.transform.updateMatrix()
+    if (tint) pool.setColorAt(pool.count, tint)
     pool.setMatrixAt(pool.count++, this.transform.matrix)
   }
 
-  /** Sample each row of vertices once, then paint its terrain and verge triangles. */
-  private terrain(level: LevelDef, time: number): void {
-    let offset = 0
-    let surfaceCoord = 0
-    const snow = level.id === 'snowboard'
-    const water = level.water
-    const width = level.roadWidth * WORLD_SCALE
-    for (let row = 0; row <= ROWS; row++) {
-      const point = this.points[row]
-      for (let col = 0; col < CROSS_SECTION.length; col++) {
-        this.heights[row * CROSS_SECTION.length + col] =
-          point.y + surfaceOffset(level, point.index, CROSS_SECTION[col], time)
-      }
-    }
-    for (let row = 0; row < ROWS; row++) {
-      const a = this.points[row]
-      const b = this.points[row + 1]
-      for (let col = 0; col < CROSS_SECTION.length - 1; col++) {
-        const left = CROSS_SECTION[col]
-        const right = CROSS_SECTION[col + 1]
-        const lane = left >= -1 && right <= 1
-        const edge = !lane && left >= -1.07 && right <= 1.07
-        const edgeBand = Math.floor(a.index / 5) % 2
-        const blend =
-          0.5 +
-          Math.sin(a.index * 0.17 + col * 1.7) * 0.21 +
-          Math.sin(a.index * 0.047 - col * 0.8) * 0.12
-        const tintA = lane
-          ? level.palette.laneA
-          : edge
-            ? level.palette.rumbleA
-            : level.palette.groundA
-        const tintB = lane
-          ? level.palette.laneB
-          : edge
-            ? level.palette.rumbleB
-            : level.palette.groundB
-        this.color
-          .set(tintA)
-          .lerp(
-            this.colorB.set(tintB),
-            edge && !water ? edgeBand : clamp(blend, 0, 1),
+  private placeScenery(row: number, segment: Segment, level: LevelDef): void {
+    const point = this.points[row]
+    const distant = point.z < (this.quality.tier === 'mobile' ? -72 : -118)
+    for (const { kind, x, scale } of segment.scenery) {
+      const side = Math.sign(x)
+      const worldX = point.x + x * WORLD_SCALE
+      const cross = x / segment.width
+      const y = this.rowHeight(row, cross)
+      switch (kind) {
+        case 'building': {
+          const block = level.id === 'skateboard'
+          const tint =
+            HOUSE_TINTS[(point.index + Number(side > 0)) % HOUSE_TINTS.length]
+          this.place(
+            distant || Math.abs(cross) > 2 ? 'distantBuilding' : kind,
+            worldX,
+            y,
+            point.z,
+            block ? 1.52 : 1.68,
+            scale,
+            block ? 1.48 : 2.1,
+            0,
+            0,
+            tint,
           )
-        const noise = Math.sin(a.index * 0.41 + col * 2.4) * 0.012
-        this.color.multiplyScalar(lane ? 0.985 + noise : 0.94 + noise * 1.8)
-        if (
-          lane &&
-          !snow &&
-          !water &&
-          left === -0.015 &&
-          Math.floor(a.index / 7) % 2 === 0 &&
-          level.palette.centerLine
-        ) {
-          this.color.set(level.palette.centerLine)
+          break
         }
-        for (let vertex = 0; vertex < 6; vertex++) {
-          const nextRow = vertex === 1 || vertex > 3
-          const leftVertex = vertex === 0 || vertex === 1 || vertex === 4
-          const point = nextRow ? b : a
-          const u = leftVertex ? left : right
-          this.positions[offset] = point.x + u * width
-          this.positions[offset + 1] =
-            this.heights[
-              (row + Number(nextRow)) * CROSS_SECTION.length +
-                col +
-                Number(!leftVertex)
-            ]
-          this.positions[offset + 2] = point.z
-          this.color.toArray(this.colors, offset)
-          offset += 3
-          this.surfaceCoords[surfaceCoord] = u * width
-          this.surfaceCoords[surfaceCoord + 1] =
-            point.index * SEGMENT_LENGTH * WORLD_SCALE
-          surfaceCoord += 2
+        case 'barrier': {
+          // Span the six rows between posts, following the bend and the grade.
+          const prev = this.points[row - 3]
+          const next = this.points[row + 3]
+          const dx = next.x - prev.x
+          const dy =
+            this.rowHeight(row + 3, cross) - this.rowHeight(row - 3, cross)
+          const dz = prev.z - next.z
+          this.place(
+            kind,
+            worldX,
+            y,
+            point.z,
+            1,
+            1,
+            Math.hypot(dx, dy, dz) / dz,
+            -Math.atan2(dx, dz),
+            Math.atan2(dy, Math.hypot(dx, dz)),
+          )
+          break
+        }
+        default: {
+          let yaw = point.index * 0.27
+          if (kind === 'grandstand') yaw = (-side * Math.PI) / 2
+          if (kind === 'streetlight' || kind === 'flag')
+            yaw = side > 0 ? Math.PI : 0
+          if (kind === 'chalet') yaw = -side * 0.56
+          if (kind === 'sail') yaw = 0.85
+          this.place(
+            kind === 'pine' && distant ? 'distantPine' : kind,
+            worldX,
+            y,
+            point.z,
+            scale,
+            scale,
+            scale,
+            yaw,
+          )
         }
       }
     }
-    this.updateTerrainNormals()
-    this.terrainGeometry.getAttribute('position').needsUpdate = true
-    this.terrainGeometry.getAttribute('color').needsUpdate = true
-    this.terrainGeometry.getAttribute('normal').needsUpdate = true
-    this.terrainGeometry.getAttribute('aSurfaceCoord').needsUpdate = true
   }
 
-  private updateTerrainNormals(): void {
-    for (let offset = 0; offset < this.positions.length; offset += 9) {
-      const ax = this.positions[offset]
-      const ay = this.positions[offset + 1]
-      const az = this.positions[offset + 2]
-      const abx = this.positions[offset + 3] - ax
-      const aby = this.positions[offset + 4] - ay
-      const abz = this.positions[offset + 5] - az
-      const acx = this.positions[offset + 6] - ax
-      const acy = this.positions[offset + 7] - ay
-      const acz = this.positions[offset + 8] - az
-      let nx = aby * acz - abz * acy
-      let ny = abz * acx - abx * acz
-      let nz = abx * acy - aby * acx
-      const length = Math.hypot(nx, ny, nz) || 1
-      nx /= length
-      ny /= length
-      nz /= length
-      for (let vertex = 0; vertex < 3; vertex++) {
-        const normalOffset = offset + vertex * 3
-        this.normals[normalOffset] = nx
-        this.normals[normalOffset + 1] = ny
-        this.normals[normalOffset + 2] = nz
+  private terrain(level: LevelDef, time: number): void {
+    const width = level.roadWidth * WORLD_SCALE
+    const start = this.points[REAR_SEGMENTS].index - REAR_SEGMENTS
+    let vertex = 0
+    for (let row = 0; row <= ROWS; row++) {
+      const point = this.points[row]
+      for (const cross of CROSS_SECTION) {
+        const x = cross * width
+        this.positions[vertex * 3] = point.x + x
+        this.positions[vertex * 3 + 1] =
+          point.y + surfaceOffset(level, point.index, cross, time)
+        this.positions[vertex * 3 + 2] = point.z
+        this.surfaceCoords[vertex * 2] = x
+        this.surfaceCoords[vertex * 2 + 1] =
+          (start + row) * SEGMENT_LENGTH * WORLD_SCALE
+        vertex++
       }
     }
+    this.terrainGeometry.computeVertexNormals()
+    this.terrainGeometry.getAttribute('position').needsUpdate = true
+    this.terrainGeometry.getAttribute('uv').needsUpdate = true
   }
 
   /** Ground a prop directly on the two vertices beneath it in this row. */
   private rowHeight(row: number, cross: number): number {
     const column = courseColumnAt(cross)
     const col = Math.min(Math.floor(column), CROSS_SECTION.length - 2)
-    const index = row * CROSS_SECTION.length + col
-    return lerp(this.heights[index], this.heights[index + 1], column - col)
+    const index = (row * CROSS_SECTION.length + col) * 3 + 1
+    return lerp(this.positions[index], this.positions[index + 3], column - col)
   }
 
   handleEffect(effect: SprayEffect): void {
@@ -391,35 +379,18 @@ export class Renderer implements GameView {
       this.cameraReady && !resetCamera ? s.time - this.cameraTime : 0
     const delta = renderMotionDelta(elapsed)
     const level = current.level
-    const snow = level.id === 'snowboard'
     const ground = sampleCourse(current.track, s.position, this.points)
     this.terrain(level, s.time)
     this.pools.forEach((pool) => {
       pool.count = 0
     })
     const width = level.roadWidth * WORLD_SCALE
-    for (let i = REAR_SEGMENTS - 5; i < this.points.length; i++) {
+    for (let i = REAR_SEGMENTS - 5; i < this.points.length - 3; i++) {
       const p = this.points[i]
       const seg = current.track.segments[p.index]
       if (p.z > 8 || p.z < -255) continue
-      for (const prop of seg.scenery) {
-        // A fixed draw budget and distance thinning keep phones predictable.
-        if (p.z < -140 && p.index % 2) continue
-        const lateral =
-          level.id === 'boat' && prop.kind === 'buoy'
-            ? Math.sign(prop.x) * (width + prop.scale * 0.75)
-            : prop.x * WORLD_SCALE
-        this.place(
-          prop.kind,
-          p.x + lateral,
-          this.rowHeight(i, lateral / width),
-          p.z,
-          prop.scale,
-          prop.scale,
-          prop.scale,
-          prop.kind === 'building' ? 0 : p.index * 0.27,
-        )
-      }
+      if (p.index === this.points[i + 1].index) continue
+      this.placeScenery(i, seg, level)
       for (const prop of seg.obstacles) {
         if (prop.spent) continue
         this.place(
@@ -445,35 +416,6 @@ export class Renderer implements GameView {
             s.time * 2.5,
           )
         }
-      if (p.index % 90 === 30) {
-        if (snow)
-          this.place(
-            'chalet',
-            p.x - width * 1.9,
-            this.rowHeight(i, -1.9),
-            p.z,
-            1.4,
-          )
-        if (level.id === 'gokart')
-          this.place(
-            'grandstand',
-            p.x + width * 1.8,
-            this.rowHeight(i, 1.8),
-            p.z,
-            1,
-            1,
-            1,
-            -Math.PI / 2,
-          )
-        if (level.id === 'rollerblade' || level.id === 'surf')
-          this.place(
-            'sail',
-            p.x + width * 3.5,
-            this.rowHeight(i, 3.5),
-            p.z,
-            1.1,
-          )
-      }
       if (seg.ramp)
         this.place(
           'ramp',
@@ -483,18 +425,9 @@ export class Renderer implements GameView {
           seg.ramp.width * WORLD_SCALE,
           1,
           1,
+          0,
+          coursePitchAt(current.track, seg.z),
         )
-      // Paired trail markers define the safe run without pretending to be hazards.
-      if (p.index % 18 === 0)
-        for (const side of [-1, 1]) {
-          this.place(
-            'flag',
-            p.x + side * width * 1.08,
-            this.rowHeight(i, side * 1.08),
-            p.z,
-            0.48,
-          )
-        }
       if (p.index === current.track.segments.length - 12)
         this.place('gate', p.x, p.y, p.z, width * 1.04, 1, 1)
     }
@@ -602,7 +535,12 @@ export class Renderer implements GameView {
     if (!this.reducedMotion.matches)
       this.camera.rotateZ(clamp(s.lean * 0.035, -0.025, 0.025))
     const focusX = s.playerX * WORLD_SCALE * 0.48
-    this.surface.update(s.time, s.position * WORLD_SCALE)
+    this.surface.update(
+      s.time,
+      s.position * WORLD_SCALE,
+      s.playerX * WORLD_SCALE,
+      s.playerY * WORLD_SCALE,
+    )
     this.environment.update(this.camera, focusX, s.time)
     this.weather.update(
       s.time,
@@ -612,6 +550,7 @@ export class Renderer implements GameView {
     )
     this.pools.forEach((pool) => {
       pool.instanceMatrix.needsUpdate = true
+      if (pool.instanceColor) pool.instanceColor.needsUpdate = true
     })
     this.gpu.render(this.scene, this.camera)
   }
@@ -631,6 +570,7 @@ export class Renderer implements GameView {
     this.traffic.dispose()
     this.terrainGeometry.dispose()
     this.surface.dispose()
+    this.noise.dispose()
     this.material.dispose()
     this.environment.dispose()
     this.weather.dispose()

@@ -17,6 +17,8 @@ const sunPositions = {
 
 interface SkyUniforms {
   [key: string]: THREE.IUniform
+  uNoise: { value: THREE.DataTexture }
+  uWind: { value: number }
   uSkyTop: { value: THREE.Color }
   uSkyBottom: { value: THREE.Color }
   uSunColor: { value: THREE.Color }
@@ -45,15 +47,23 @@ export class Environment {
     '#526174',
     1.75,
   )
+  private readonly bounce = new THREE.DirectionalLight('#fff2dc', 0.83)
   private readonly lightTarget = new THREE.Object3D()
   private readonly birds: Birds
   private backdrop?: Backdrop
   // Attract mode wraps its course without resetting the simulation clock.
   private runStart?: number
 
-  constructor(private readonly quality: RenderQuality) {
+  private windOffset = 0
+
+  constructor(
+    private readonly quality: RenderQuality,
+    noise: THREE.DataTexture,
+  ) {
     this.birds = new Birds(quality)
     this.skyUniforms = {
+      uNoise: { value: noise },
+      uWind: { value: 0 },
       uSkyTop: { value: new THREE.Color('#27467e') },
       uSkyBottom: { value: new THREE.Color('#a6d4f1') },
       uSunColor: { value: new THREE.Color('#fff5d8') },
@@ -79,14 +89,28 @@ export class Environment {
           uniform vec3 uSunDirection;
           varying vec3 vSkyDirection;
 
+          uniform sampler2D uNoise;
+          uniform float uWind;
+
+          // Project a thin cloud layer above the horizon. Wind is in simulation time.
+          float cloudNoise(vec2 p) {
+            return texture2D(uNoise, p / 256.0).r;
+          }
+
           void main() {
-            float heightMix = smoothstep(-0.18, 0.82, vSkyDirection.y);
-            vec3 color = mix(uSkyBottom, uSkyTop, heightMix);
-            float sunFacing = dot(normalize(vSkyDirection), normalize(uSunDirection));
-            float halo = smoothstep(0.91, 0.998, sunFacing);
-            float disk = smoothstep(0.9985, 0.99945, sunFacing);
-            color = mix(color, uSunGlow, halo * 0.42);
-            color = mix(color, uSunColor, disk);
+            vec3 ray = normalize(vSkyDirection);
+            float elevation = smoothstep(-0.02, 0.57, ray.y);
+            vec3 color = mix(uSkyBottom, uSkyTop, pow(elevation, 0.55));
+            float sunDist = length(ray - uSunDirection);
+            vec2 p = ray.xz * 2.2 / max(0.07, ray.y) + vec2(uWind, 0.);
+            float n = cloudNoise(p) * 0.5 + cloudNoise(p * 2.13) * 0.25
+              + cloudNoise(p * 4.33) * 0.14 + cloudNoise(p * 9.15) * 0.075
+              + cloudNoise(p * 19.5) * 0.035;
+            float cloud = smoothstep(0.535, 0.76, n) * smoothstep(0.04, 0.22, ray.y);
+            vec3 shade = mix(uSunColor * 1.25, uSkyBottom * 0.69, smoothstep(0.59, 0.86, n));
+            color = mix(color, shade, cloud * 0.85);
+            color += uSunGlow * (0.13 * exp(-sunDist * 3.5) + 0.012 / (0.009 + sunDist * sunDist));
+            color += uSunColor * 5.0 * (1.0 - smoothstep(0.020, 0.023, sunDist));
             gl_FragColor = vec4(color, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -106,21 +130,23 @@ export class Environment {
       quality.shadowMapSize,
     )
     this.sunlight.shadow.bias = -0.00035
-    this.sunlight.shadow.normalBias = 0.055
-    this.sunlight.shadow.radius = 2.5
+    this.sunlight.shadow.normalBias = 0.035
+    this.sunlight.shadow.radius = 1.6
     const shadowCamera = this.sunlight.shadow.camera
     shadowCamera.near = 1
-    shadowCamera.far = 220
+    shadowCamera.far = 260
     shadowCamera.left = -52
     shadowCamera.right = 52
     shadowCamera.top = 62
     shadowCamera.bottom = -46
 
+    this.bounce.position.set(-0.45, 0.35, 1)
     this.sunlight.target = this.lightTarget
     this.root.add(
       this.sky,
       this.birds.root,
       this.hemisphere,
+      this.bounce,
       this.sunlight,
       this.lightTarget,
     )
@@ -137,19 +163,23 @@ export class Environment {
     this.skyUniforms.uSunDirection.value.set(sunX, sunY, -1).normalize()
     this.skyUniforms.uSunColor.value.set(level.palette.sun)
     this.skyUniforms.uSunGlow.value.set(opaqueColor(level.palette.sunGlow))
-    this.hemisphere.color.set(
-      level.id === 'snowboard' ? '#e9f4ff' : level.palette.skyBottom,
-    )
+    this.hemisphere.color.set(level.id === 'snowboard' ? '#accfff' : '#c2dbff')
     this.hemisphere.groundColor.set(
-      level.water ? '#255469' : level.palette.ridgeNear,
+      level.id === 'snowboard'
+        ? '#bed5ea'
+        : level.water
+          ? '#508488'
+          : '#b99880',
     )
     this.sunlight.color.set(level.palette.sun)
-    this.sunlight.intensity = level.id === 'skateboard' ? 2.65 : 3.2
+    this.hemisphere.intensity = level.id === 'snowboard' ? 1.65 : 1.45
+    this.sunlight.intensity = level.id === 'skateboard' ? 3.8 : 3.45
   }
 
   /** Called at the start of every run and attract loop with a fresh render-only seed. */
   startRun(seed: number): void {
     this.runStart = undefined
+    this.windOffset = (seed % 25600) / 100
     this.backdrop?.startRun(seed)
     this.birds.startRun(seed)
   }
@@ -164,8 +194,14 @@ export class Environment {
     const elapsed = Math.max(0, time - this.runStart)
     this.backdrop?.update(focusX, elapsed)
     this.birds.update(elapsed, focusX, camera.position.y)
-    this.sunlight.position.set(focusX - 48, 88, 34)
-    this.lightTarget.position.set(focusX, 0, -48)
+    this.skyUniforms.uWind.value = this.windOffset + elapsed * 0.045
+    const sun = this.skyUniforms.uSunDirection.value
+    // Raise the key slightly above the visible disk to keep long shadows readable.
+    this.lightTarget.position.set(focusX, 0, -35)
+    this.sunlight.position
+      .copy(this.lightTarget.position)
+      .addScaledVector(sun, 104)
+    this.sunlight.position.y += 42
     this.lightTarget.updateMatrixWorld()
   }
 
@@ -175,5 +211,6 @@ export class Environment {
     this.sky.geometry.dispose()
     this.sky.material.dispose()
     this.sunlight.dispose()
+    this.bounce.dispose()
   }
 }

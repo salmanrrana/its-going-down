@@ -231,14 +231,17 @@ function niseko({ far, near, air, rng, mobile }: SceneLayers) {
   // Yotei's shallow apron rises into a steep, almost symmetrical summit crater.
   const cx = -32,
     z = -530,
-    sides = 24
-  const snowLine = Array.from({ length: sides }, () => 42 + rng() * 28)
+    sides = mobile ? 72 : 128
+  const snowLine = Array.from(
+    { length: sides },
+    (_, i) => 52 + 11 * Math.sin(i * 0.81) + rng() * 18,
+  )
   const rings = Array.from({ length: 5 }, (_, row) =>
     snowLine.map((snow, i): Point => {
       const h = [-18, 21, snow, 108, 114][row]
       const radius =
         [207, 134, 134 - (snow - 21) * 1.04, 28, 15][row] *
-        (1 + 0.055 * Math.sin(i * 1.7))
+        (1 + 0.047 * Math.sin(i * 1.7) + 0.02 * Math.cos(i * 4.23))
       const a = (TAU * i) / sides
       return [
         cx + Math.cos(a) * radius,
@@ -256,12 +259,12 @@ function niseko({ far, near, air, rng, mobile }: SceneLayers) {
         rings[row][i],
         rings[row][j],
         row >= 3
-          ? i % 4 === 0
-            ? '#b9cfe0'
+          ? i % 4 === 0 || Math.cos((i * TAU) / sides) < -0.46
+            ? '#91b2d6'
             : '#f5f8ff'
           : i % 3 === 0
-            ? '#7194b7'
-            : '#90aecc',
+            ? '#425e88'
+            : '#6584ad',
       )
       if (row === 2 && i % 3 !== 1) {
         // The cap drains into narrow snow gullies below the continuous tree line.

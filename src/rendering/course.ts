@@ -7,7 +7,8 @@ export const WORLD_SCALE = 0.008
 export const REAR_SEGMENTS = 32
 export const VISIBLE_SEGMENTS = 170
 export const CROSS_SECTION = [
-  -14, -5, -2, -1.07, -1, -0.5, -0.015, 0.015, 0.5, 1, 1.07, 2, 5, 14,
+  -14, -5, -3, -2.2, -1.8, -1.4, -1.07, -1, -0.5, 0, 0.5, 1, 1.07, 1.4, 2, 5,
+  14,
 ]
 export interface CoursePoint {
   x: number
@@ -151,13 +152,22 @@ export function surfaceOffset(
     bank > 0
       ? Math.sin(row * 0.24 + cross) * Math.min(bank, 2) * (snow ? 1.7 : 0.45)
       : 0
-  const face =
-    level.id === 'surf' && cross < -1 ? Math.pow(-cross - 1, 1.3) * 3 : 0
+  if (level.id === 'surf' && side > 1) {
+    if (cross > 0)
+      return Math.sin(row * 0.1 + cross + time) * Math.min(bank, 1) * 0.35
+    // The breaking crest moves along the left shoulder, clear of the riding line.
+    const crest = 12 + 2.4 * Math.sin(row * 0.07 + time * 1.1)
+    return (
+      crest * Math.exp(-(((cross + 2.2) * 1.55) ** 2)) * Math.min(bank * 3, 1)
+    )
+  }
+  if (level.id === 'rollerblade' && cross > 1.4)
+    return -Math.min(1, (cross - 1.4) * 2)
   const ripple =
     level.water && side < 1
       ? Math.sin(row * 0.35 + time * 2 + cross * 2) * 0.14 * (1 - side)
       : 0
-  return bank * (snow ? 2.1 : level.water ? 0.9 : 0.18) + facets + ripple + face
+  return bank * (snow ? 2.1 : level.water ? 0.9 : 0.18) + facets + ripple
 }
 
 /** Turn the rig toward its travel direction, with steer leading a change in direction. */

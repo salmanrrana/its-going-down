@@ -9,8 +9,8 @@ const level = getLevel('snowboard')
 const difficulty = getDifficulty('medium')
 
 it.each([
-  { seed: 0, seek: false },
-  { seed: 12, seek: true },
+  { seed: 5, seek: false },
+  { seed: 35, seek: true },
 ])(
   'slows the player once without injury on NPC contact (seed $seed, seek $seek)',
   ({ seed, seek }) => {
