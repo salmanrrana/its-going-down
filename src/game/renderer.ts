@@ -90,6 +90,7 @@ export class Renderer implements GameView {
   private rider: RiderVisual | null = null
   private level: LevelDef | null = null
   private snapshot: GameSnapshot | null = null
+  private frozenFrame: GameSnapshot | null = null
   private width = 0
   private height = 0
   private pixelRatio = 1
@@ -164,6 +165,7 @@ export class Renderer implements GameView {
   }
   private onContextRestored = (): void => {
     this.contextLost = false
+    this.frozenFrame = null
     this.notice.hidden = true
   }
 
@@ -172,6 +174,7 @@ export class Renderer implements GameView {
     const w = this.canvas.clientWidth
     const h = this.canvas.clientHeight
     if (!w || !h || (w === this.width && h === this.height)) return
+    this.frozenFrame = null
     this.width = w
     this.height = h
     this.pixelRatio = pixelRatioForViewport(this.quality, w, h)
@@ -361,7 +364,7 @@ export class Renderer implements GameView {
 
   /** Draw riders, scenery and effects from the same interpolated course position. */
   render(previous: GameSnapshot, current: GameSnapshot, alpha: number): void {
-    if (this.contextLost || !this.width) return
+    if (this.contextLost || !this.width || current === this.frozenFrame) return
     if (current.level !== this.level) this.loadLevel(current.level)
     const resetCamera =
       current.track !== this.snapshot?.track ||
@@ -553,6 +556,13 @@ export class Renderer implements GameView {
       if (pool.instanceColor) pool.instanceColor.needsUpdate = true
     })
     this.gpu.render(this.scene, this.camera)
+    // Active frames can share a snapshot while interpolation advances.
+    this.frozenFrame =
+      current.phase === 'paused' ||
+      current.phase === 'finished' ||
+      current.phase === 'failed'
+        ? current
+        : null
   }
 
   dispose(): void {
